@@ -17,7 +17,7 @@ You will benefit from this guide if you:
 - Want to understand how durable execution engines like Hatchet and Temporal work at a deeper level
 - Are implementing your own workflow engine and would like a simple starting point for your architecture
 
-This guide expects that you understand the foundations of SQL databases, can read code, and some minimal engineering concepts, such as queues. More advanced terminology will be introduced in each lesson.
+This guide expects that you understand the foundations of SQL databases, can read code, and are familiar with some minimal backend engineering concepts, such as queues. More advanced terminology will be introduced in each lesson.
 
 For a motivating guide on durable execution, see the blog post [How to think about durable execution](https://hatchet.run/blog/durable-execution).
 
