@@ -25,12 +25,10 @@ For a motivating guide on durable execution, see the blog post [How to think abo
 
 Each directory in [/lessons](./lessons/) is set up with an identical structure:
 
-- A README.md file for navigating the lesson
+- A `README.md` file for navigating the lesson
 - A `main.go` file for running the example code produced by the lesson, which can be run via `go run .`
-- A `sql` directory which contains a `schema.sql` file, a `queries.sql` file, and a generated `queries.sql.go` file
-- Optionally, a `pkg/` directory which contains utilities, which we will build out as we navigate the lessons
-
-By the final lesson, the `pkg/` directory will contain a minimal but _fully-working workflow engine_.
+- A `sql` directory which contains a `schema.sql` file, a `queries.sql` file, and some files for generating templated queries via `sqlc`
+  By the final lesson, we'll put together a `pkg/` directory will contain a minimal but _fully-working workflow engine_.
 
 ## Lessons
 
