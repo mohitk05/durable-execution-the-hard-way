@@ -97,7 +97,7 @@ Implementing timeouts can be tricky business. Ideally the execution timeout woul
 
 The second option has an added benefit: it allows us to reassign a task _immediately_ when the worker becomes inactive. Since durable execution engines are designed to handle long-running workflows (minutes, hours and even days), this will become a critical feature. As a result, we'll be implementing the second option for execution timeouts.
 
-Note that since the scheduling timeout implies that the worker has not picked up the task, we must implement the scheduling timeout via a polling mechanism which moves tasks from `QUEUED` to `FAILED`; there's no way to shift that responsibility to the worker.
+Note that since the scheduling timeout implies that the worker has not picked up the task, we must implement the scheduling timeout via a polling mechanism which moves tasks from `QUEUED` to `FAILED`; there's no way to shift that responsibility to the `dispatch` method on the worker.
 
 ### Execution timeouts and worker heartbeats
 
@@ -110,7 +110,7 @@ CREATE TABLE tasks (
 );
 ```
 
-The execution timeout will simply be implemented using Go's `context.WithTimeout` class. We will rely on users to handle context cancellation, which is widely supported in Go's ecosystem. After a task times out, it will call our `markAsFailed` method from above with an error messaging indicating it timed out:
+The execution timeout will simply be implemented using Go's `context.WithTimeout` class. We will rely on users to handle context cancellation, which is widely supported in Go's ecosystem. After a task times out, it will call our `markAsFailed` method from above with an error messaging indicating it timed out. Here are the changes to the `dispatch` method:
 
 ```go
 // initialize a new context for the function with a timeout value
@@ -135,7 +135,7 @@ go func() {
     if errors.Is(fnCtx.Err(), context.DeadlineExceeded) {
         slog.Error("task timed out", "task_id", task.ID)
 
-        _, err := w.markAsFailed(context.Background(), task.ID, fmt.Errorf("task timed out after %d nanoseconds", task.TimeoutNano.Int64), true)
+        _, err := w.markAsFailed(ctx, task.ID, fmt.Errorf("task timed out after %d nanoseconds", task.TimeoutNano.Int64), true)
 
         if err != nil {
             slog.Error("failed to mark task as failed after timeout", "task_id", task.ID, "error", err)
@@ -211,7 +211,7 @@ JOIN
     stale_workers sw ON t.worker_id = sw.id
 WHERE
     t.status = 'RUNNING'
-ORDER BY t.priority DESC, t.id ASC
+ORDER BY t.id ASC
 FOR UPDATE SKIP LOCKED;
 ```
 
@@ -267,7 +267,7 @@ func (w *Worker) runStaleWorkerReassignment(ctx context.Context) error {
 
 ### Scheduling timeouts
 
-Next, let's implement scheduling timeouts. As I mentioned above, we can't avoid polling the `QUEUED` tasks to figure out which ones have been stuck in the queue for too long without being assigned to a worker. Let's start by adding a field to the `tasks` table:
+Next, let's implement scheduling timeouts. As I mentioned above, we must poll the `QUEUED` tasks to figure out which ones have been stuck in the queue for too long and have not been assigned to a worker. Let's start by adding a field to the `tasks` table:
 
 ```diff
 CREATE TABLE tasks (
@@ -345,7 +345,7 @@ func (w *Worker) runSchedulingTimeout(ctx context.Context) error {
 
 As an added bonus, many queues have the concept of priorities baked in: a task with a higher priority gets to "skip the queue" ahead of all tasks with a lower priority. This is arbitrary to implement in a Postgres-backed queue, as it simply involves a small change to the polling query which pulls tasks off the queue (and the corresponding index).
 
-We'll add a `priority` column to the tasks table, and update the indexes which back our polling queries to include it:
+We'll add a `priority` column to the tasks table, and update the indexes which support our polling queries to include it:
 
 ```diff
 CREATE TABLE tasks (
