@@ -8,7 +8,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/hatchet-dev/durable-execution-the-hard-way/lessons/02-simple-task-queue/sql"
+	"github.com/hatchet-dev/durable-execution-the-hard-way/lessons/03-limiting-concurrent-tasks/sql"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -18,7 +18,7 @@ import (
 type TaskFunction func(ctx context.Context, input []byte) (output []byte, err error)
 
 type TaskError struct {
-	Err error `json:"err"`
+	Err string `json:"err"`
 }
 
 type Worker struct {
@@ -61,7 +61,8 @@ func (w *Worker) Start(ctx context.Context, queue string) error {
 			tasks, err := w.poll(ctx, queue, w.concurrency-int32(len(w.sem)))
 
 			if err != nil {
-				return err
+				slog.Error("failed to poll for tasks", "error", err)
+				continue
 			}
 
 			for _, task := range tasks {
@@ -98,6 +99,8 @@ func (w *Worker) dispatch(ctx context.Context, task *sql.Task) {
 		if err != nil {
 			slog.Error("failed to mark task as failed", "task_id", task.ID, "error", err)
 		}
+
+		return
 	}
 
 	w.sem <- struct{}{}
@@ -131,6 +134,8 @@ func (w *Worker) dispatch(ctx context.Context, task *sql.Task) {
 			if err != nil {
 				slog.Error("failed to mark task as failed", "task_id", task.ID, "error", err)
 			}
+
+			return
 		}
 
 		// if the task completes successfully, mark it as completed in the database
@@ -144,7 +149,7 @@ func (w *Worker) dispatch(ctx context.Context, task *sql.Task) {
 
 func (w *Worker) markAsFailed(ctx context.Context, taskId int64, err error) (*sql.Task, error) {
 	errJson, err := json.Marshal(TaskError{
-		Err: err,
+		Err: err.Error(),
 	})
 
 	if err != nil {

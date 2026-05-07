@@ -11,7 +11,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/hatchet-dev/durable-execution-the-hard-way/lessons/02-simple-task-queue/sql"
+	"github.com/hatchet-dev/durable-execution-the-hard-way/lessons/03-limiting-concurrent-tasks/sql"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
