@@ -104,6 +104,8 @@ type exampleTaskOutput struct {
 
 func newProcessOrder(panicMode bool) DurableTaskFunction {
 	return func(ctx DurableContext, in []byte) (output []byte, err error) {
+		slog.Info("running processOrder durable task function", "retry_count", ctx.RetryCount())
+
 		if _, err := ctx.RunTask(ctx, "chargePayment", []byte("{}")); err != nil {
 			return nil, err
 		}

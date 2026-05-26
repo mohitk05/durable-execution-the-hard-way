@@ -62,7 +62,7 @@ INSERT INTO durable_events (
     kind,
     key
 ) VALUES ($1, $2, $3, $4)
-RETURNING task_id, event_id, kind, key
+RETURNING task_id, event_id, kind, key, child_task_id
 `
 
 type CreateDurableTaskEventParams struct {
@@ -85,6 +85,7 @@ func (q *Queries) CreateDurableTaskEvent(ctx context.Context, db DBTX, arg Creat
 		&i.EventID,
 		&i.Kind,
 		&i.Key,
+		&i.ChildTaskID,
 	)
 	return &i, err
 }
@@ -168,7 +169,7 @@ func (q *Queries) CreateWorker(ctx context.Context, db DBTX, displayName string)
 
 const getDurableTaskEvent = `-- name: GetDurableTaskEvent :one
 SELECT
-    task_id, event_id, kind, key
+    task_id, event_id, kind, key, child_task_id
 FROM
     durable_events
 WHERE
@@ -189,6 +190,7 @@ func (q *Queries) GetDurableTaskEvent(ctx context.Context, db DBTX, arg GetDurab
 		&i.EventID,
 		&i.Kind,
 		&i.Key,
+		&i.ChildTaskID,
 	)
 	return &i, err
 }
@@ -299,8 +301,8 @@ WITH stale_workers AS (
     ORDER BY last_heartbeat_at, id ASC
     FOR UPDATE SKIP LOCKED
 )
-SELECT  
-    t.id
+SELECT
+    t.id, t.is_durable
 FROM
     tasks t
 JOIN
@@ -311,21 +313,26 @@ ORDER BY t.priority DESC, t.id ASC
 FOR UPDATE SKIP LOCKED
 `
 
+type PollTasksOnInactiveWorkersRow struct {
+	ID        int64 `json:"id"`
+	IsDurable bool  `json:"is_durable"`
+}
+
 // Cleans up tasks on workers which have not heartbeat within the given threshold, and returns tasks
 // which need to be retried as a result of the cleanup.
-func (q *Queries) PollTasksOnInactiveWorkers(ctx context.Context, db DBTX, inactivitythresholdseconds int64) ([]int64, error) {
+func (q *Queries) PollTasksOnInactiveWorkers(ctx context.Context, db DBTX, inactivitythresholdseconds int64) ([]*PollTasksOnInactiveWorkersRow, error) {
 	rows, err := db.Query(ctx, pollTasksOnInactiveWorkers, inactivitythresholdseconds)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []int64
+	var items []*PollTasksOnInactiveWorkersRow
 	for rows.Next() {
-		var id int64
-		if err := rows.Scan(&id); err != nil {
+		var i PollTasksOnInactiveWorkersRow
+		if err := rows.Scan(&i.ID, &i.IsDurable); err != nil {
 			return nil, err
 		}
-		items = append(items, id)
+		items = append(items, &i)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -397,6 +404,27 @@ func (q *Queries) ReassignTask(ctx context.Context, db DBTX, id int64) (*Task, e
 		&i.IsDurable,
 	)
 	return &i, err
+}
+
+const setDurableEventChildTaskID = `-- name: SetDurableEventChildTaskID :exec
+UPDATE
+    durable_events
+SET
+    child_task_id = $1::bigint
+WHERE
+    task_id = $2::bigint
+    AND event_id = $3::bigint
+`
+
+type SetDurableEventChildTaskIDParams struct {
+	Childtaskid int64 `json:"childtaskid"`
+	Taskid      int64 `json:"taskid"`
+	Eventid     int64 `json:"eventid"`
+}
+
+func (q *Queries) SetDurableEventChildTaskID(ctx context.Context, db DBTX, arg SetDurableEventChildTaskIDParams) error {
+	_, err := db.Exec(ctx, setDurableEventChildTaskID, arg.Childtaskid, arg.Taskid, arg.Eventid)
+	return err
 }
 
 const updateTaskCompleted = `-- name: UpdateTaskCompleted :one

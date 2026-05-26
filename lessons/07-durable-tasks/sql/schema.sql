@@ -42,5 +42,6 @@ CREATE TABLE durable_events (
     event_id BIGINT NOT NULL,
     kind durable_event_kind NOT NULL,
     key TEXT NOT NULL,
+    child_task_id BIGINT,
     CONSTRAINT v1_durable_event_pkey PRIMARY KEY (task_id, event_id)
 );

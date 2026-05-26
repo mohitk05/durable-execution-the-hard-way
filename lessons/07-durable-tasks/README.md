@@ -177,17 +177,16 @@ go run . -panic
 We should see:
 
 ```
-2026/05/26 10:37:07 INFO durable task enqueued
-2026/05/26 10:37:08 INFO created durable event log entry for task task_id=18 event_id=1
-2026/05/26 10:37:08 INFO running chargePayment task
-2026/05/26 10:37:08 INFO marking task as completed task_id=19
-2026/05/26 10:37:09 INFO panicking halfway through processOrder retry_count=0
-2026/05/26 10:37:10 INFO durable event already exists for task, returning existing event task_id=18 event_id=1
-2026/05/26 10:37:10 INFO created durable event log entry for task task_id=18 event_id=1
-2026/05/26 10:37:11 INFO running chargePayment task
-2026/05/26 10:37:11 INFO marking task as completed task_id=20
-2026/05/26 10:37:11 INFO created durable event log entry for task task_id=18 event_id=2
-2026/05/26 10:37:11 INFO running sendConfirmationEmail task
-2026/05/26 10:37:11 INFO marking task as completed task_id=21
-2026/05/26 10:37:12 INFO marking task as completed task_id=18
+2026/05/26 15:29:55 INFO durable task enqueued
+2026/05/26 15:29:56 INFO running processOrder durable task function retry_count=0
+2026/05/26 15:29:56 INFO created durable event log entry for task task_id=41 event_id=1
+2026/05/26 15:29:56 INFO running chargePayment task
+2026/05/26 15:29:56 INFO marking task as completed task_id=42
+2026/05/26 15:29:57 INFO panicking halfway through processOrder retry_count=0
+2026/05/26 15:29:58 INFO running processOrder durable task function retry_count=1
+2026/05/26 15:29:58 INFO durable event already exists for task, returning existing event task_id=41 event_id=1
+2026/05/26 15:29:58 INFO created durable event log entry for task task_id=41 event_id=2
+2026/05/26 15:29:59 INFO running sendConfirmationEmail task
+2026/05/26 15:29:59 INFO marking task as completed task_id=43
+2026/05/26 15:29:59 INFO marking task as completed task_id=41
 ```

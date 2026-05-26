@@ -92,8 +92,8 @@ WITH stale_workers AS (
     ORDER BY last_heartbeat_at, id ASC
     FOR UPDATE SKIP LOCKED
 )
-SELECT  
-    t.id
+SELECT
+    t.id, t.is_durable
 FROM
     tasks t
 JOIN
@@ -154,3 +154,12 @@ INSERT INTO durable_events (
     key
 ) VALUES ($1, $2, $3, $4)
 RETURNING *;
+
+-- name: SetDurableEventChildTaskID :exec
+UPDATE
+    durable_events
+SET
+    child_task_id = @childTaskId::bigint
+WHERE
+    task_id = @taskId::bigint
+    AND event_id = @eventId::bigint;

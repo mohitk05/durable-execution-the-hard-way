@@ -187,14 +187,40 @@ func (w *Worker) runStaleWorkerReassignment(ctx context.Context) error {
 			}
 
 			for _, task := range tasks {
-				_, err := w.queries.ReassignTask(ctx, tx, task)
+				if task.IsDurable {
+					// eviction: preserve event log, no retry_count bump
+					_, err := w.queries.ReassignTask(ctx, tx, task.ID)
 
-				if err != nil {
-					slog.Error("failed to reassign task from inactive worker", "task_id", task, "error", err)
-					continue
+					if err != nil {
+						slog.Error("failed to evict durable task from inactive worker", "task_id", task.ID, "error", err)
+						continue
+					}
+
+					slog.Info("evicted durable task from inactive worker", "task_id", task.ID)
+				} else {
+					// retry: same code path as a regular task failure
+					errJson, err := json.Marshal(TaskError{
+						Err: "worker became inactive before task completed",
+					})
+
+					if err != nil {
+						slog.Error("failed to marshal task error for stale-worker reassignment", "task_id", task.ID, "error", err)
+						continue
+					}
+
+					_, err = w.queries.UpdateTaskFailed(ctx, tx, sql.UpdateTaskFailedParams{
+						ID:          task.ID,
+						Isretryable: true,
+						Output:      errJson,
+					})
+
+					if err != nil {
+						slog.Error("failed to retry regular task from inactive worker", "task_id", task.ID, "error", err)
+						continue
+					}
+
+					slog.Info("reassigned regular task from inactive worker as retry", "task_id", task.ID)
 				}
-
-				slog.Info("reassigned task from inactive worker", "task_id", task)
 			}
 
 			err = tx.Commit(ctx)

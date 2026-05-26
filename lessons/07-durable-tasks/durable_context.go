@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"sync/atomic"
 	"time"
@@ -61,34 +62,56 @@ func (c *DurableContextImpl) RunTask(ctx context.Context, taskName string, in []
 	defer tx.Rollback(ctx)
 
 	// create durable event log entry
-	event, err := c.eventLogRepo.CreateDurableEvent(ctx, tx, CreateDurableEventOptions{
-		TaskID:          c.taskId,
-		EventID:         c.eventId.Add(1),
-		WorkerID:        c.workerId,
-		RetryCount:      c.retryCount,
-		Kind:            sql.DurableEventKindTASKSTARTED,
-		Data:            in,
+	event, alreadyExists, err := c.eventLogRepo.CreateDurableEvent(ctx, tx, CreateDurableEventOptions{
+		TaskID:     c.taskId,
+		EventID:    c.eventId.Add(1),
+		WorkerID:   c.workerId,
+		RetryCount: c.retryCount,
+		Kind:       sql.DurableEventKindTASKSTARTED,
+		Data:       in,
 	})
-
-	slog.Info("created durable event log entry for task", "task_id", c.taskId, "event_id", event.EventID)
 
 	if err != nil {
 		c.eventId.Add(-1)
 		return nil, err
 	}
 
-	// create the child task
-	task, err := c.queries.CreateTask(ctx, tx, sql.CreateTaskParams{
-		Queue:       c.queue,
-		TaskName:    taskName,
-		DisplayName: taskName,
-		Input:       in,
-		IsDurable:   false,
-	})
+	var taskId int64
 
-	if err != nil {
-		c.eventId.Add(-1)
-		return nil, err
+	if alreadyExists {
+		if !event.ChildTaskID.Valid {
+			c.eventId.Add(-1)
+			return nil, errors.New("durable event exists but has no associated child task id")
+		}
+
+		taskId = event.ChildTaskID.Int64
+	} else {
+		slog.Info("created durable event log entry for task", "task_id", c.taskId, "event_id", event.EventID)
+
+		// create the child task
+		task, err := c.queries.CreateTask(ctx, tx, sql.CreateTaskParams{
+			Queue:       c.queue,
+			TaskName:    taskName,
+			DisplayName: taskName,
+			Input:       in,
+			IsDurable:   false,
+		})
+
+		if err != nil {
+			c.eventId.Add(-1)
+			return nil, err
+		}
+
+		if err := c.queries.SetDurableEventChildTaskID(ctx, tx, sql.SetDurableEventChildTaskIDParams{
+			Taskid:      c.taskId,
+			Eventid:     event.EventID,
+			Childtaskid: task.ID,
+		}); err != nil {
+			c.eventId.Add(-1)
+			return nil, err
+		}
+
+		taskId = task.ID
 	}
 
 	// commit the tx
@@ -100,8 +123,10 @@ func (c *DurableContextImpl) RunTask(ctx context.Context, taskName string, in []
 	}
 
 	// wait for the child task to complete
+	var task *sql.Task
+
 	for {
-		task, err = c.queries.GetTask(ctx, c.pool, task.ID)
+		task, err = c.queries.GetTask(ctx, c.pool, taskId)
 
 		if err != nil {
 			return nil, err

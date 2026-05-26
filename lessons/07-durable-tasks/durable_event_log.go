@@ -15,6 +15,8 @@ import (
 
 var NonDeterminismErr = errors.New("non-determinism detected for durable event")
 
+var ErrDurableTaskNotAcquired = errors.New("durable task event log lock not acquired; task may have been evicted")
+
 type CreateDurableEventOptions struct {
 	TaskID     int64
 	EventID    int64
@@ -38,22 +40,22 @@ func NewDurableEventLogRepository(pool *pgxpool.Pool, queries *sql.Queries) *Dur
 	}
 }
 
-func (r *DurableEventLogImpl) CreateDurableEvent(ctx context.Context, tx sql.DBTX, options CreateDurableEventOptions) (*sql.DurableEvent, error) {
+func (r *DurableEventLogImpl) CreateDurableEvent(ctx context.Context, tx sql.DBTX, options CreateDurableEventOptions) (*sql.DurableEvent, bool, error) {
 	// acquire a lock on the durable task
-	lockedTask, err := r.queries.AcquireDurableTaskEventLog(ctx, tx, sql.AcquireDurableTaskEventLogParams{
+	_, err := r.queries.AcquireDurableTaskEventLog(ctx, tx, sql.AcquireDurableTaskEventLogParams{
 		Taskid:     options.TaskID,
 		Retrycount: options.RetryCount,
 		Workerid:   options.WorkerID,
 	})
 
 	if err != nil {
-		slog.Error("failed to acquire lock on durable task for creating durable event", "error", err)
-		return nil, err
-	}
+		if errors.Is(err, pgx.ErrNoRows) {
+			slog.Info("no durable task found to acquire lock for creating durable event", "task_id", options.TaskID, "retry_count", options.RetryCount)
+			return nil, false, ErrDurableTaskNotAcquired
+		}
 
-	if lockedTask == nil {
-		slog.Info("no durable task found to acquire lock for creating durable event", "task_id", options.TaskID, "retry_count", options.RetryCount)
-		return nil, nil
+		slog.Error("failed to acquire lock on durable task for creating durable event", "error", err)
+		return nil, false, err
 	}
 
 	key := createKey(options.Kind, options.Data)
@@ -65,15 +67,15 @@ func (r *DurableEventLogImpl) CreateDurableEvent(ctx context.Context, tx sql.DBT
 
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		slog.Error("failed to get durable task event for creating durable event", "error", err)
-		return nil, err
+		return nil, false, err
 	} else if existingEvent != nil && !errors.Is(err, pgx.ErrNoRows) {
 		if existingEvent.Key != key {
 			slog.Warn("non-determinism detected for durable event, existing event has different key", "task_id", options.TaskID, "event_id", options.EventID)
-			return nil, NonDeterminismErr
+			return nil, false, NonDeterminismErr
 		}
 
 		slog.Info("durable event already exists for task, returning existing event", "task_id", options.TaskID, "event_id", options.EventID)
-		return existingEvent, nil
+		return existingEvent, true, nil
 	}
 
 	createdEvent, err := r.queries.CreateDurableTaskEvent(ctx, tx, sql.CreateDurableTaskEventParams{
@@ -85,10 +87,10 @@ func (r *DurableEventLogImpl) CreateDurableEvent(ctx context.Context, tx sql.DBT
 
 	if err != nil {
 		slog.Error("failed to create durable event for task", "error", err)
-		return nil, err
+		return nil, false, err
 	}
 
-	return createdEvent, nil
+	return createdEvent, false, nil
 }
 
 func createKey(kind sql.DurableEventKind, data []byte) string {

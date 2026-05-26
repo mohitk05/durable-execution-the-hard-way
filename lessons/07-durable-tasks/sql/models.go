@@ -98,10 +98,11 @@ func (ns NullTaskStatus) Value() (driver.Value, error) {
 }
 
 type DurableEvent struct {
-	TaskID  int64            `json:"task_id"`
-	EventID int64            `json:"event_id"`
-	Kind    DurableEventKind `json:"kind"`
-	Key     string           `json:"key"`
+	TaskID      int64            `json:"task_id"`
+	EventID     int64            `json:"event_id"`
+	Kind        DurableEventKind `json:"kind"`
+	Key         string           `json:"key"`
+	ChildTaskID pgtype.Int8      `json:"child_task_id"`
 }
 
 type Task struct {
