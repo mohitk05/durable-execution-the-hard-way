@@ -1,5 +1,13 @@
 # A simple Postgres-backed task queue
 
+## Setup
+
+Apply the schema for this lesson:
+
+```bash
+psql $DATABASE_URL -f sql/schema.sql
+```
+
 ## Motivation
 
 The motivation for durable execution is to orchestrate complex workflows which involve many steps, which we'll call _tasks_. As a result, a foundational layer for a durable execution engine is a robust _task queue_. We will be implementing this task queue in Postgres for durability and full transactional safety, though you could in theory use a separate queuing system to dispatch and run tasks through a queue.

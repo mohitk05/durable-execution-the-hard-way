@@ -2,6 +2,14 @@
 
 In our previous lesson, we set up a simple Postgres-backed task queue. In this lesson, we'll extend this task queue further with a few critical features.
 
+## Setup
+
+Apply the schema for this lesson:
+
+```bash
+psql $DATABASE_URL -f sql/schema.sql
+```
+
 ## Retries
 
 One of the most important features of a task queue is being able to retry a task which has failed, in the hope that the failure is transient and that restarting the task will make it succeed. For example, perhaps the task is responsible for making an API call to a third-party service, and that service is currently down. Retrying at some point in the future will likely make that task succeed.

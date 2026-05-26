@@ -1,5 +1,15 @@
 # Limiting concurrent tasks
 
+## Setup
+
+Apply the schema for this lesson:
+
+```bash
+psql $DATABASE_URL -f sql/schema.sql
+```
+
+## Motivation
+
 In our previous task queue implementation, there's an issue: the worker can remove an unlimited number of tasks from the queue. In the case of very many enqueued tasks, this will almost certainly cause issues on the worker: high CPU and in the worst-case, an out-of-memory error followed by a crash. What we'd like to do is _limit the number of concurrent tasks on the worker_.
 
 This is easiest to conceptualize as "slots" on the worker. Each worker has a finite number of slots, and when a slot is filled, it isn't released until the task is completed.

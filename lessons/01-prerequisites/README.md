@@ -23,8 +23,8 @@ psql $DATABASE_URL -f sql/schema.sql
 
 ## Running the Go scripts
 
-Each lesson will contain a [`main.go`](./main.go) file which runs a complete version of the script we've put together for that lesson. This script can be run via:
+Each lesson will contain a [`main.go`](./main.go) file which runs a complete version of the script we've put together for that lesson. Each lesson is meant to be run via:
 
 ```bash
-go run main.go
+go run .
 ```

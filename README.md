@@ -2,6 +2,8 @@
 
 Inspired by Kelsey Hightower's [Kubernetes the hard way](https://github.com/kelseyhightower/kubernetes-the-hard-way), we at [Hatchet](https://github.com/hatchet-dev/hatchet) wanted to make a tutorial on building your own durable execution engine from scratch via Postgres.
 
+If there's sufficient interest, I'll be sharing updates (new lessons, other languages) for this guide on [Twitter](https://x.com/abelanger5) if you'd like to follow along.
+
 This guide uses Go and templated SQL using [sqlc](https://sqlc.dev/). The only dependencies are:
 
 - Go 1.25+
@@ -28,7 +30,8 @@ Each directory in [/lessons](./lessons/) is set up with an identical structure:
 - A `README.md` file for navigating the lesson
 - A `main.go` file for running the example code produced by the lesson, which can be run via `go run .`
 - A `sql` directory which contains a `schema.sql` file, a `queries.sql` file, and some files for generating templated queries via `sqlc`
-  By the final lesson, we'll put together a `pkg/` directory will contain a minimal but _fully-working workflow engine_.
+
+By the final lesson, we'll have a minimal but _fully-working workflow engine_. Note that these lessons is not focused on developer ergonomics: we'll be building the bare minimum to understand the fundamentals, but won't implement the typical niceties you'd see in a client SDK.
 
 ## Lessons
 
@@ -36,6 +39,9 @@ Each directory in [/lessons](./lessons/) is set up with an identical structure:
 2. [Simple task queue](./lessons/02-simple-task-queue/)
 3. [Limiting concurrent tasks](./lessons/03-limiting-concurrent-tasks/)
 4. [Task queue improvements](./lessons/04-task-queue-improvements/)
+5. [Durable event log](./lessons/05-durable-event-log/)
+6. [Tracking non-determinism](./lessons/06-non-determinism/)
+7. [Durable tasks](./lessons/07-durable-tasks/)
 
 ## Opinions
 
@@ -47,7 +53,7 @@ This guide is a somewhat _opinionated_ view on durable execution. Specifically, 
 - Multiple types of retries and replays, which are treated as distinct:
   - Retries will retry a durable task without resetting the event history (preserving the execution state of the function)
   - Replays will reset a durable task's execution history to start from scratch.
-  - Forking will reset a durable task's execution history at a given point in the execution history, effectively creating a "fork" of that task
+  - Forking will reset a durable task's execution history at a given point in the execution history, effectively creating a "fork" of that task. This will be the subject of a future lesson.
 
 ## Modifying lessons
 
@@ -57,6 +63,21 @@ You can modify the schema, queries, and code in each lesson to experiment. To re
 go run github.com/sqlc-dev/sqlc/cmd/sqlc generate --file sql/sqlc.yaml
 ```
 
+## Reporting issues
+
+If you discovered an error in the core logic of any lesson, please file a Github issue. We'd be happy to reward you with a baked good from a bakery near you (yes, we're serious). If a bakery isn't available, we'd be happy to send you a Hatchet tee or hat. If you understandably don't want more vendor swag, you'll have my eternal gratitude.
+
 ## Use of AI
 
-AI has not been used to write this guide. All mistakes and turns of phrase are my own. AI has been used to _verify_ that each lesson of this guide is runnable and instructions are easy to follow.
+AI has not been used to write any prose in this guide. All mistakes and turns of phrase are my own. AI has been used to:
+
+- Verify that each lesson of this guide is independently runnable and instructions are easy to follow
+- Generate mermaid diagrams
+
+## Ideas for future lessons
+
+If there's sufficient interest, I'd be happy to put together additional lessons, such as:
+
+- Using Postgres `LISTEN`/`NOTIFY` to speed up processing significantly
+- Durable sleep
+- Branching and forking the durable event log
