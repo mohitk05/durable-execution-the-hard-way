@@ -95,6 +95,7 @@ func (r *DurableEventLogImpl) CreateDurableEvent(ctx context.Context, tx sql.DBT
 
 func createKey(kind sql.DurableEventKind, data []byte) string {
 	dataToHash := []byte(kind)
+	dataToHash = append(dataToHash, 0x00)
 
 	if data != nil {
 		dataToHash = append(dataToHash, data...)

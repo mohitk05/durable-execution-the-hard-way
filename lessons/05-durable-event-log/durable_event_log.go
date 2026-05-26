@@ -11,6 +11,8 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
+var ErrDurableTaskNotAcquired = errors.New("durable task event log lock not acquired; task may have been evicted")
+
 type CreateDurableEventOptions struct {
 	TaskID     int64
 	EventID    int64
@@ -46,20 +48,20 @@ func (r *DurableEventLogImpl) CreateDurableEvent(ctx context.Context, options Cr
 	defer tx.Rollback(ctx)
 
 	// acquire a lock on the durable task
-	lockedTask, err := r.queries.AcquireDurableTaskEventLog(ctx, tx, sql.AcquireDurableTaskEventLogParams{
+	_, err = r.queries.AcquireDurableTaskEventLog(ctx, tx, sql.AcquireDurableTaskEventLogParams{
 		Taskid:     options.TaskID,
 		Retrycount: options.RetryCount,
 		Workerid:   options.WorkerID,
 	})
 
 	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			slog.Info("no durable task found to acquire lock for creating durable event", "task_id", options.TaskID, "retry_count", options.RetryCount)
+			return nil, ErrDurableTaskNotAcquired
+		}
+
 		slog.Error("failed to acquire lock on durable task for creating durable event", "error", err)
 		return nil, err
-	}
-
-	if lockedTask == nil {
-		slog.Info("no durable task found to acquire lock for creating durable event", "task_id", options.TaskID, "retry_count", options.RetryCount)
-		return nil, nil
 	}
 
 	existingEvent, err := r.queries.GetDurableTaskEvent(ctx, tx, sql.GetDurableTaskEventParams{
