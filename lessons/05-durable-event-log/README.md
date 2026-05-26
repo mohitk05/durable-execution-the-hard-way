@@ -51,14 +51,16 @@ func exampleFunc() {
 
 Let's say that we magically stored the events `A`, `B`, and `C` when we ran this function. This would correspond to the event history:
 
-```
-A -> B -> C
+```mermaid
+flowchart LR
+    A --> B --> C
 ```
 
 Now, let's say that we ran this function and the worker was forcefully terminated after `println(1);`, on event B. We have a partial event history:
 
-```
-A -> B
+```mermaid
+flowchart LR
+    A --> B
 ```
 
 Let's say that we can query this event log before we execute a given command, and skip the command if it has already executed. Then, if we retried this function with this event history, it would simply call `println(2);`, and we would have a complete event history.
@@ -84,7 +86,7 @@ func exampleFunc() {
 
 My event history would be useless! I would be able to preserve function execution up to event A, but I would lose all durability guarantees after event A. My options are either to throw an error or to clear the event history from where we detected the change in the event history.
 
-Requiring that the event history is the same between retries is known as _determinism_, and we'll call the violation of determinism a `NonDeterminismErr`.
+Requiring that the event history is the same between retries is known as _determinism_, and we'll call the violation of determinism a `NonDeterminismErr` (the subject of the next lesson).
 
 _Note that the event history can be different between different instances of a task or function, but must be the same between retries of the same instance of a task. Don't conflate the determinism of the task definition with the determinism of the event history._
 

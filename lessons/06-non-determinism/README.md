@@ -17,11 +17,26 @@ The simplest way to guard against non-determinism is using a unique key for each
 - The _type_ of event; in our case, we have only implemented a single event type so far, which we've called `TASK_STARTED`
 - The _input data_ for the event. In the case of `TASK_STARTED`, this will contain the task name and the input data to the task which we'd like to run from the durable task.
 
-Let's write a simple function which creates a digest based on these values:
+## Schema and query changes
+
+We'll add this `key` to the `durable_events` table, so we can compare keys on subsequent executions:
+
+```diff
+CREATE TABLE durable_events (
+    task_id BIGINT NOT NULL,
+    event_id BIGINT NOT NULL,
+    kind durable_event_kind NOT NULL,
++.  key TEXT NOT NULL,
+    CONSTRAINT v1_durable_event_pkey PRIMARY KEY (task_id, event_id)
+);
+```
+
+Let's write a simple function which creates a key based on these values:
 
 ```go
 func createKey(kind sql.DurableEventKind, data []byte) string {
 	dataToHash := []byte(kind)
+	dataToHash = append(dataToHash, 0x00)
 
 	if data != nil {
 		dataToHash = append(dataToHash, data...)
@@ -50,7 +65,7 @@ existingEvent, err := r.queries.GetDurableTaskEvent(ctx, tx, sql.GetDurableTaskE
 if err != nil && !errors.Is(err, pgx.ErrNoRows) {
     slog.Error("failed to get durable task event for creating durable event", "error", err)
     return nil, err
-} else if existingEvent != nil {
+} else if existingEvent != nil && !errors.Is(err, pgx.ErrNoRows) {
     if existingEvent.Key != key {
         slog.Warn("non-determinism detected for durable event, existing event has different key", "task_id", options.TaskID, "event_id", options.EventID)
         return nil, NonDeterminismErr
@@ -62,3 +77,22 @@ if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 ```
 
 When this code discovers that an existing event has already been found in the event log, it compares the key of the existing event to the new event. If they don't match, we know we've violated determinism.
+
+## Running the demo
+
+The `main.go` file simulates two executions of a durable task. In the first execution, we'll simulate executing two tasks and writing the results to the event log. In the second execution, we'll intentionally swap the ordering of the event log calls, which will throw our non-determinism error:
+
+```sh
+go run .
+```
+
+You should see an output resembling the following:
+
+```
+2026/05/26 16:24:58 INFO running first execution, durable events will be created
+2026/05/26 16:24:58 INFO first execution completed, durable events created
+2026/05/26 16:24:58 INFO running second execution, existing durable events will be used
+2026/05/26 16:24:58 WARN non-determinism detected for durable event, existing event has different key task_id=2 event_id=0
+2026/05/26 16:24:58 WARN non-determinism detected as expected task_id=2 event_id=0
+panic: failed to create first durable event: non-determinism detected for durable event
+```

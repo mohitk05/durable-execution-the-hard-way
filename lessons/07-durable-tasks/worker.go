@@ -292,27 +292,36 @@ func (w *Worker) runSchedulingTimeout(ctx context.Context) error {
 	}
 }
 
-func (w *Worker) getFunction(name string) (TaskFunction, DurableTaskFunction, bool) {
+func (w *Worker) getFunction(name string, isDurable bool) (TaskFunction, DurableTaskFunction, bool) {
+	if isDurable {
+		fn, ok := w.durableFunctions.Load(name)
+
+		if ok {
+			return nil, fn.(DurableTaskFunction), true
+		}
+
+		return nil, nil, false
+	}
+
 	fn, ok := w.functions.Load(name)
 
 	if ok {
 		return fn.(TaskFunction), nil, true
 	}
 
-	fn, ok = w.durableFunctions.Load(name)
-
-	if ok {
-		return nil, fn.(DurableTaskFunction), true
-	}
-
 	return nil, nil, false
 }
 
 func (w *Worker) dispatch(ctx context.Context, task *sql.Task) {
-	fn, durableFn, ok := w.getFunction(task.TaskName)
+	fn, durableFn, ok := w.getFunction(task.TaskName, task.IsDurable)
 
 	if !ok {
-		_, err := w.markAsFailed(ctx, task.ID, fmt.Errorf("no function registered for name: %s", task.TaskName), false)
+		funcKind := "regular"
+		if task.IsDurable {
+			funcKind = "durable"
+		}
+
+		_, err := w.markAsFailed(ctx, task.ID, fmt.Errorf("no %s function registered for name: %s", funcKind, task.TaskName), false)
 
 		if err != nil {
 			slog.Error("failed to mark task as failed", "task_id", task.ID, "error", err)

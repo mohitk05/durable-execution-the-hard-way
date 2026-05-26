@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
@@ -61,10 +62,11 @@ func createTask(ctx context.Context, queries *sql.Queries, pool *pgxpool.Pool) *
 	}
 
 	task, err := queries.CreateTask(context.Background(), pool, sql.CreateTaskParams{
-		Queue:     "default",
-		TaskName:  "example_task",
-		Input:     input,
-		IsDurable: true,
+		Queue:       "default",
+		TaskName:    "example_task",
+		DisplayName: "example_task",
+		Input:       input,
+		IsDurable:   true,
 	})
 
 	if err != nil {
@@ -93,21 +95,21 @@ func runFirstExecution(ctx context.Context, queries *sql.Queries, pool *pgxpool.
 
 	// create two events during the first execution
 	firstEventOpt := CreateDurableEventOptions{
-		TaskID:          task.ID,
-		EventID:         0,
-		WorkerID:        *task.WorkerID,
-		RetryCount:      0,
-		Kind:            sql.DurableEventKindTASKSTARTED,
-		Data: []byte("1"),
+		TaskID:     task.ID,
+		EventID:    0,
+		WorkerID:   *task.WorkerID,
+		RetryCount: 0,
+		Kind:       sql.DurableEventKindTASKSTARTED,
+		Data:       []byte("1"),
 	}
 
 	secondEventOpt := CreateDurableEventOptions{
-		TaskID:          task.ID,
-		EventID:         1,
-		WorkerID:        *task.WorkerID,
-		RetryCount:      0,
-		Kind:            sql.DurableEventKindTASKSTARTED,
-		Data: []byte("2"),
+		TaskID:     task.ID,
+		EventID:    1,
+		WorkerID:   *task.WorkerID,
+		RetryCount: 0,
+		Kind:       sql.DurableEventKindTASKSTARTED,
+		Data:       []byte("2"),
 	}
 
 	durableEventLogRepo := NewDurableEventLogRepository(pool, queries)
@@ -129,26 +131,30 @@ func runSecondExecution(ctx context.Context, queries *sql.Queries, pool *pgxpool
 
 	// create two events during the first execution
 	firstEventOpt := CreateDurableEventOptions{
-		TaskID:          task.ID,
-		EventID:         0,
-		WorkerID:        *task.WorkerID,
-		RetryCount:      0,
-		Kind:            sql.DurableEventKindTASKSTARTED,
-		Data: []byte("2"),
+		TaskID:     task.ID,
+		EventID:    0,
+		WorkerID:   *task.WorkerID,
+		RetryCount: 0,
+		Kind:       sql.DurableEventKindTASKSTARTED,
+		Data:       []byte("2"),
 	}
 
 	secondEventOpt := CreateDurableEventOptions{
-		TaskID:          task.ID,
-		EventID:         1,
-		WorkerID:        *task.WorkerID,
-		RetryCount:      0,
-		Kind:            sql.DurableEventKindTASKSTARTED,
-		Data: []byte("1"),
+		TaskID:     task.ID,
+		EventID:    1,
+		WorkerID:   *task.WorkerID,
+		RetryCount: 0,
+		Kind:       sql.DurableEventKindTASKSTARTED,
+		Data:       []byte("1"),
 	}
 
 	durableEventLogRepo := NewDurableEventLogRepository(pool, queries)
 
 	_, err := durableEventLogRepo.CreateDurableEvent(ctx, firstEventOpt)
+
+	if errors.Is(err, NonDeterminismErr) {
+		slog.Warn("non-determinism detected as expected", "task_id", task.ID, "event_id", firstEventOpt.EventID)
+	}
 
 	if err != nil {
 		panic(fmt.Sprintf("failed to create first durable event: %v", err))
