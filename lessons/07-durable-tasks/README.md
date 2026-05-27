@@ -94,7 +94,7 @@ func (c *DurableContextImpl) RunTask(ctx context.Context, taskName string, in []
         return nil, err
     }
 
-    // wait for the child task to complete
+    // wait for the child task to complete or fail
     for {
         task, err = c.queries.GetTask(ctx, c.pool, task.ID)
 
@@ -102,11 +102,21 @@ func (c *DurableContextImpl) RunTask(ctx context.Context, taskName string, in []
             return nil, err
         }
 
-        if task.Status == sql.TaskStatusCOMPLETED {
+        if task.Status == sql.TaskStatusCOMPLETED || task.Status == sql.TaskStatusFAILED {
             break
         }
 
         time.Sleep(1 * time.Second)
+    }
+
+    if task.Status == sql.TaskStatusFAILED {
+        var taskErr TaskError
+
+        if err := json.Unmarshal(task.Output, &taskErr); err != nil {
+            return nil, fmt.Errorf("child task %d failed (unparseable error output): %w", task.ID, err)
+        }
+
+        return nil, fmt.Errorf("child task %d failed: %s", task.ID, taskErr.Err)
     }
 
     return task.Output, nil

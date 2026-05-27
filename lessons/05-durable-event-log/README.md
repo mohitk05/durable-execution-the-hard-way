@@ -97,18 +97,20 @@ So how do we ensure that we can track the events as a durable task makes progres
 At a high level, we'll sketch this out as follows:
 
 ```go
-func printNum(i int) {
-    println(i)
+func printNum(i int) func() {
+    return func() {
+        println(i)
+    }
 }
 
 func exampleFunc() {
-    RunTask(println(0))
-    RunTask(println(1))
-    RunTask(println(2))
+    RunTask(printNum(0))
+    RunTask(printNum(1))
+    RunTask(printNum(2))
 }
 ```
 
-Each time we call `RunTask`, we're simply going to check whether we have an entry in the event history, and if we do, we'll return the previous output of the task. If we don't, we'll actually call the method `printNum`.
+Each time we call `RunTask`, we're simply going to check whether we have an entry in the event history, and if we do, we'll return the previous output of the task. If we don't, we'll actually invoke the closure returned by `printNum`.
 
 Effectively, this means that each bit of code that gets called in a durable task needs to be wrapped in a separate function which queries the event history.
 

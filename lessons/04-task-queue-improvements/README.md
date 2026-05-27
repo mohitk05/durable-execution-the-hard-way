@@ -65,6 +65,10 @@ type NonRetryableError struct {
 func (e NonRetryableError) Error() string {
 	return e.Err.Error()
 }
+
+func (e NonRetryableError) Unwrap() error {
+	return e.Err
+}
 ```
 
 And case on it when we get an error from the function:

@@ -15,7 +15,7 @@ Our current implementation is able to de-duplicate writes to the durable event l
 The simplest way to guard against non-determinism is using a unique key for each event in the log. An event can be uniquely identified by two factors:
 
 - The _type_ of event; in our case, we have only implemented a single event type so far, which we've called `TASK_STARTED`
-- The _input data_ for the event. In the case of `TASK_STARTED`, this will contain the task name and the input data to the task which we'd like to run from the durable task.
+- The _input data_ for the event. In the case of `TASK_STARTED`, this will contain the task name and the input data to the task that we'd like to run from the durable task.
 
 ## Schema and query changes
 
@@ -34,8 +34,10 @@ CREATE TABLE durable_events (
 Let's write a simple function which creates a key based on these values:
 
 ```go
-func createKey(kind sql.DurableEventKind, data []byte) string {
+func createKey(kind sql.DurableEventKind, taskName string, data []byte) string {
 	dataToHash := []byte(kind)
+	dataToHash = append(dataToHash, 0x00)
+	dataToHash = append(dataToHash, []byte(taskName)...)
 	dataToHash = append(dataToHash, 0x00)
 
 	if data != nil {
@@ -55,7 +57,7 @@ func createKey(kind sql.DurableEventKind, data []byte) string {
 Let's add this check:
 
 ```go
-key := createKey(options.Kind, options.Data)
+key := createKey(options.Kind, options.TaskName, options.Data)
 
 existingEvent, err := r.queries.GetDurableTaskEvent(ctx, tx, sql.GetDurableTaskEventParams{
     TaskID:  options.TaskID,

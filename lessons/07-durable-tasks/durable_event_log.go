@@ -24,6 +24,11 @@ type CreateDurableEventOptions struct {
 	RetryCount int64
 	Kind       sql.DurableEventKind
 
+	// The task name to hash for the key, alongside the data. Including this means
+	// that swapping the called task name in a retry (e.g. chargePayment ->
+	// refundPayment) trips the non-determinism check even when the input is unchanged.
+	TaskName string
+
 	// Associated data to hash for the key
 	Data []byte
 }
@@ -58,7 +63,7 @@ func (r *DurableEventLogImpl) CreateDurableEvent(ctx context.Context, tx sql.DBT
 		return nil, false, err
 	}
 
-	key := createKey(options.Kind, options.Data)
+	key := createKey(options.Kind, options.TaskName, options.Data)
 
 	existingEvent, err := r.queries.GetDurableTaskEvent(ctx, tx, sql.GetDurableTaskEventParams{
 		TaskID:  options.TaskID,
@@ -93,8 +98,10 @@ func (r *DurableEventLogImpl) CreateDurableEvent(ctx context.Context, tx sql.DBT
 	return createdEvent, false, nil
 }
 
-func createKey(kind sql.DurableEventKind, data []byte) string {
+func createKey(kind sql.DurableEventKind, taskName string, data []byte) string {
 	dataToHash := []byte(kind)
+	dataToHash = append(dataToHash, 0x00)
+	dataToHash = append(dataToHash, []byte(taskName)...)
 	dataToHash = append(dataToHash, 0x00)
 
 	if data != nil {

@@ -2,7 +2,9 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"sync/atomic"
 	"time"
@@ -70,6 +72,7 @@ func (c *DurableContextImpl) RunTask(ctx context.Context, taskName string, in []
 		WorkerID:   c.workerId,
 		RetryCount: c.retryCount,
 		Kind:       sql.DurableEventKindTASKSTARTED,
+		TaskName:   taskName,
 		Data:       in,
 	})
 
@@ -124,7 +127,7 @@ func (c *DurableContextImpl) RunTask(ctx context.Context, taskName string, in []
 		return nil, err
 	}
 
-	// wait for the child task to complete
+	// wait for the child task to complete or fail
 	var task *sql.Task
 
 	for {
@@ -134,11 +137,21 @@ func (c *DurableContextImpl) RunTask(ctx context.Context, taskName string, in []
 			return nil, err
 		}
 
-		if task.Status == sql.TaskStatusCOMPLETED {
+		if task.Status == sql.TaskStatusCOMPLETED || task.Status == sql.TaskStatusFAILED {
 			break
 		}
 
 		time.Sleep(CHILD_TASK_POLL_INTERVAL)
+	}
+
+	if task.Status == sql.TaskStatusFAILED {
+		var taskErr TaskError
+
+		if err := json.Unmarshal(task.Output, &taskErr); err != nil {
+			return nil, fmt.Errorf("child task %d failed (unparseable error output): %w", taskId, err)
+		}
+
+		return nil, fmt.Errorf("child task %d failed: %s", taskId, taskErr.Err)
 	}
 
 	return task.Output, nil

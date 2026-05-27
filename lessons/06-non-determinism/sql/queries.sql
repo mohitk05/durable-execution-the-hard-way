@@ -50,6 +50,7 @@ SET
     output = $2
 WHERE
     id = $1
+    AND status = 'RUNNING'
 RETURNING *;
 
 -- name: UpdateTaskFailed :one
@@ -62,6 +63,7 @@ SET
     output = @output::jsonb
 WHERE
     id = @id
+    AND status = 'RUNNING'
 RETURNING *;
 
 -- name: CreateWorker :one

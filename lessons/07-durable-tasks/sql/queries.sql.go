@@ -435,6 +435,7 @@ SET
     output = $2
 WHERE
     id = $1
+    AND status = 'RUNNING'
 RETURNING id, inserted_at, queue, task_name, display_name, input, output, status, retry_count, max_retries, timeout_nano, worker_id, schedule_timeout_at, priority, is_durable
 `
 
@@ -476,6 +477,7 @@ SET
     output = $2::jsonb
 WHERE
     id = $3
+    AND status = 'RUNNING'
 RETURNING id, inserted_at, queue, task_name, display_name, input, output, status, retry_count, max_retries, timeout_nano, worker_id, schedule_timeout_at, priority, is_durable
 `
 

@@ -17,7 +17,7 @@ The motivation for durable execution is to orchestrate complex workflows which i
 There are three primary concepts when designing a task queue:
 
 1. **Task**: a function that you'd like to execute.
-2. **Broker**: the system which enqueues and dequeues tasks in the queue. In this case, we are using Postgres as the broker.
+2. **Broker**: the system that enqueues and dequeues tasks in the queue. In this case, we are using Postgres as the broker.
 3. **Worker**: the process where tasks execute.
 
 Task queues are typically distributed, which means that tasks are sent to many different workers all listening to the same queue:
@@ -32,7 +32,7 @@ graph LR
 
 ## The tasks table
 
-We're going to start by creating a new Postgres table to represent tasks which we'd like to run on workers. We'll start with a minimal schema definition (we will add several fields later, including priority, timeouts, and retries).
+We're going to start by creating a new Postgres table to represent tasks that we'd like to run on workers. We'll start with a minimal schema definition (we will add several fields later, including priority, timeouts, and retries).
 
 ```sql
 CREATE TYPE task_status AS ENUM ('QUEUED', 'RUNNING', 'COMPLETED', 'FAILED');
