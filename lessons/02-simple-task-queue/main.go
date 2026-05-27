@@ -67,9 +67,10 @@ func main() {
 	}
 
 	task, err := queries.CreateTask(context.Background(), pool, sql.CreateTaskParams{
-		Queue:    "default",
-		TaskName: "example_task",
-		Input:    input,
+		Queue:       "default",
+		TaskName:    "example_task",
+		DisplayName: "example_task",
+		Input:       input,
 	})
 
 	if err != nil {

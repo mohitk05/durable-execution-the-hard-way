@@ -114,22 +114,18 @@ func runFirstExecution(ctx context.Context, queries *sql.Queries, pool *pgxpool.
 
 	durableEventLogRepo := NewDurableEventLogRepository(pool, queries)
 
-	_, err := durableEventLogRepo.CreateDurableEvent(ctx, firstEventOpt)
-
-	if err != nil {
+	if err := createEventInTx(ctx, pool, durableEventLogRepo, firstEventOpt); err != nil {
 		panic(fmt.Sprintf("failed to create first durable event: %v", err))
 	}
 
-	_, err = durableEventLogRepo.CreateDurableEvent(ctx, secondEventOpt)
-
-	if err != nil {
+	if err := createEventInTx(ctx, pool, durableEventLogRepo, secondEventOpt); err != nil {
 		panic(fmt.Sprintf("failed to create second durable event: %v", err))
 	}
 }
 
 func runSecondExecution(ctx context.Context, queries *sql.Queries, pool *pgxpool.Pool, task *sql.Task) {
 
-	// create two events during the first execution
+	// swap the data between event IDs 0 and 1 to deliberately trigger NonDeterminismErr
 	firstEventOpt := CreateDurableEventOptions{
 		TaskID:     task.ID,
 		EventID:    0,
@@ -150,19 +146,31 @@ func runSecondExecution(ctx context.Context, queries *sql.Queries, pool *pgxpool
 
 	durableEventLogRepo := NewDurableEventLogRepository(pool, queries)
 
-	_, err := durableEventLogRepo.CreateDurableEvent(ctx, firstEventOpt)
-
-	if errors.Is(err, NonDeterminismErr) {
+	if err := createEventInTx(ctx, pool, durableEventLogRepo, firstEventOpt); errors.Is(err, NonDeterminismErr) {
 		slog.Warn("non-determinism detected as expected", "task_id", task.ID, "event_id", firstEventOpt.EventID)
-	}
-
-	if err != nil {
+	} else if err != nil {
 		panic(fmt.Sprintf("failed to create first durable event: %v", err))
 	}
 
-	_, err = durableEventLogRepo.CreateDurableEvent(ctx, secondEventOpt)
-
-	if err != nil {
+	if err := createEventInTx(ctx, pool, durableEventLogRepo, secondEventOpt); errors.Is(err, NonDeterminismErr) {
+		slog.Warn("non-determinism detected as expected", "task_id", task.ID, "event_id", secondEventOpt.EventID)
+	} else if err != nil {
 		panic(fmt.Sprintf("failed to create second durable event: %v", err))
 	}
+}
+
+func createEventInTx(ctx context.Context, pool *pgxpool.Pool, repo *DurableEventLogImpl, opt CreateDurableEventOptions) error {
+	tx, err := pool.Begin(ctx)
+
+	if err != nil {
+		return err
+	}
+
+	defer tx.Rollback(ctx)
+
+	if _, err := repo.CreateDurableEvent(ctx, tx, opt); err != nil {
+		return err
+	}
+
+	return tx.Commit(ctx)
 }

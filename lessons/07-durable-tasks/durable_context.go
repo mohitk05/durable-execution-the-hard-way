@@ -12,6 +12,8 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
+const CHILD_TASK_POLL_INTERVAL = 1 * time.Second
+
 type DurableContext interface {
 	context.Context
 
@@ -136,7 +138,7 @@ func (c *DurableContextImpl) RunTask(ctx context.Context, taskName string, in []
 			break
 		}
 
-		time.Sleep(1 * time.Second)
+		time.Sleep(CHILD_TASK_POLL_INTERVAL)
 	}
 
 	return task.Output, nil

@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"sync"
@@ -56,7 +57,9 @@ func (w *Worker) Start(ctx context.Context, queue string) error {
 			tasks, err := w.poll(ctx, queue, 100)
 
 			if err != nil {
-				slog.Error("failed to poll for tasks", "error", err)
+				if !errors.Is(err, context.Canceled) {
+					slog.Error("failed to poll for tasks", "error", err)
+				}
 				continue
 			}
 
@@ -83,7 +86,7 @@ func (w *Worker) dispatch(ctx context.Context, task *sql.Task) {
 	if !ok {
 		_, err := w.markAsFailed(ctx, task.ID, fmt.Errorf("no function registered for name: %s", task.TaskName))
 
-		if err != nil {
+		if err != nil && !errors.Is(err, context.Canceled) {
 			slog.Error("failed to mark task as failed", "task_id", task.ID, "error", err)
 		}
 
@@ -102,7 +105,7 @@ func (w *Worker) dispatch(ctx context.Context, task *sql.Task) {
 
 				_, err = w.markAsFailed(ctx, task.ID, err)
 
-				if err != nil {
+				if err != nil && !errors.Is(err, context.Canceled) {
 					slog.Error("failed to mark task as failed after panic", "task_id", task.ID, "error", err)
 				}
 			}
@@ -114,7 +117,7 @@ func (w *Worker) dispatch(ctx context.Context, task *sql.Task) {
 		if err != nil {
 			_, err = w.markAsFailed(ctx, task.ID, err)
 
-			if err != nil {
+			if err != nil && !errors.Is(err, context.Canceled) {
 				slog.Error("failed to mark task as failed", "task_id", task.ID, "error", err)
 			}
 
@@ -124,19 +127,19 @@ func (w *Worker) dispatch(ctx context.Context, task *sql.Task) {
 		// if the task completes successfully, mark it as completed in the database
 		_, err = w.markAsCompleted(ctx, task.ID, out)
 
-		if err != nil {
+		if err != nil && !errors.Is(err, context.Canceled) {
 			slog.Error("failed to mark task as completed", "task_id", task.ID, "error", err)
 		}
 	}()
 }
 
 func (w *Worker) markAsFailed(ctx context.Context, taskId int64, err error) (*sql.Task, error) {
-	errJson, err := json.Marshal(TaskError{
+	errJson, marshalErr := json.Marshal(TaskError{
 		Err: err.Error(),
 	})
 
-	if err != nil {
-		return nil, err
+	if marshalErr != nil {
+		return nil, marshalErr
 	}
 
 	return w.queries.MarkTaskFinalized(ctx, w.pool, sql.MarkTaskFinalizedParams{

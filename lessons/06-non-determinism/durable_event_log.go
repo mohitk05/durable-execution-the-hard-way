@@ -28,34 +28,21 @@ type CreateDurableEventOptions struct {
 	Data []byte
 }
 
-type DurableEventLogRepository interface {
-	CreateDurableEvent(ctx context.Context, options CreateDurableEventOptions) (*sql.DurableEvent, error)
-}
-
 type DurableEventLogImpl struct {
 	queries *sql.Queries
 	pool    *pgxpool.Pool
 }
 
-func NewDurableEventLogRepository(pool *pgxpool.Pool, queries *sql.Queries) DurableEventLogRepository {
+func NewDurableEventLogRepository(pool *pgxpool.Pool, queries *sql.Queries) *DurableEventLogImpl {
 	return &DurableEventLogImpl{
 		queries: queries,
 		pool:    pool,
 	}
 }
 
-func (r *DurableEventLogImpl) CreateDurableEvent(ctx context.Context, options CreateDurableEventOptions) (*sql.DurableEvent, error) {
-	tx, err := r.pool.Begin(ctx)
-
-	if err != nil {
-		slog.Error("failed to begin transaction for creating durable event", "error", err)
-		return nil, err
-	}
-
-	defer tx.Rollback(ctx)
-
+func (r *DurableEventLogImpl) CreateDurableEvent(ctx context.Context, tx sql.DBTX, options CreateDurableEventOptions) (*sql.DurableEvent, error) {
 	// acquire a lock on the durable task
-	_, err = r.queries.AcquireDurableTaskEventLog(ctx, tx, sql.AcquireDurableTaskEventLogParams{
+	_, err := r.queries.AcquireDurableTaskEventLog(ctx, tx, sql.AcquireDurableTaskEventLogParams{
 		Taskid:     options.TaskID,
 		Retrycount: options.RetryCount,
 		Workerid:   options.WorkerID,
@@ -100,13 +87,6 @@ func (r *DurableEventLogImpl) CreateDurableEvent(ctx context.Context, options Cr
 
 	if err != nil {
 		slog.Error("failed to create durable event for task", "error", err)
-		return nil, err
-	}
-
-	err = tx.Commit(ctx)
-
-	if err != nil {
-		slog.Error("failed to commit transaction for creating durable event", "error", err)
 		return nil, err
 	}
 

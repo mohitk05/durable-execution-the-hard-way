@@ -36,7 +36,7 @@ And when I want to release a semaphore, I can read from the semaphore channel, e
 <-w.sem
 ```
 
-Since we only have one source of writes into the semaphore channel when we read tasks from the queue, we can safely call `len(w.sem)` to get the number of tasks, and then pass `slots - len(w.sem)` into the `Limit` parameter of the query. For example, if we have a slot limit of `5`, and we have `3` tasks running on the worker, we'll end up passing in `limit=2` for our limit parameter.
+Since we only have one source of writes into the semaphore channel when we read tasks from the queue, we can safely call `len(w.sem)` to get the number of tasks (in the worst case, even if this value is stale it's an upper bound on running tasks), and then pass `slots - len(w.sem)` into the `Limit` parameter of the query. For example, if we have a slot limit of `5`, and we have `3` tasks running on the worker, we'll end up passing in `limit=2` for our limit parameter.
 
 Have a look at [worker.go](./worker.go) to see semaphores in action!
 
@@ -55,7 +55,7 @@ for range cap(w.sem) {
 
 To test this, we've modified `main.go` to enqueue 1000 tasks, and gradually burn down the queue. We've added some artificial latency to each task so we don't burn it down too quickly. We'll periodically poll the worker to see how many tasks are running: we should never see more than 100 tasks running at a time. Try it out:
 
-```go
+```bash
 psql $DATABASE_URL -f sql/schema.sql
 go run .
 ```

@@ -61,10 +61,11 @@ func createTask(ctx context.Context, queries *sql.Queries, pool *pgxpool.Pool) *
 	}
 
 	task, err := queries.CreateTask(context.Background(), pool, sql.CreateTaskParams{
-		Queue:     "default",
-		TaskName:  "example_task",
-		Input:     input,
-		IsDurable: true,
+		Queue:       "default",
+		TaskName:    "example_task",
+		DisplayName: "example_task",
+		Input:       input,
+		IsDurable:   true,
 	})
 
 	if err != nil {
@@ -110,15 +111,27 @@ func runExecution(ctx context.Context, queries *sql.Queries, pool *pgxpool.Pool,
 
 	durableEventLogRepo := NewDurableEventLogRepository(pool, queries)
 
-	_, err := durableEventLogRepo.CreateDurableEvent(ctx, firstEventOpt)
-
-	if err != nil {
+	if err := createEventInTx(ctx, pool, durableEventLogRepo, firstEventOpt); err != nil {
 		panic(fmt.Sprintf("failed to create first durable event: %v", err))
 	}
 
-	_, err = durableEventLogRepo.CreateDurableEvent(ctx, secondEventOpt)
-
-	if err != nil {
+	if err := createEventInTx(ctx, pool, durableEventLogRepo, secondEventOpt); err != nil {
 		panic(fmt.Sprintf("failed to create second durable event: %v", err))
 	}
+}
+
+func createEventInTx(ctx context.Context, pool *pgxpool.Pool, repo *DurableEventLogImpl, opt CreateDurableEventOptions) error {
+	tx, err := pool.Begin(ctx)
+
+	if err != nil {
+		return err
+	}
+
+	defer tx.Rollback(ctx)
+
+	if _, err := repo.CreateDurableEvent(ctx, tx, opt); err != nil {
+		return err
+	}
+
+	return tx.Commit(ctx)
 }

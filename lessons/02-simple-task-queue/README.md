@@ -78,8 +78,8 @@ INSERT INTO tasks (
     input
 ) VALUES (
     'default',
-    'RunTask',
-    'RunTask',
+    'example_task',
+    'example_task',
     '{}'
 )
 RETURNING *;

@@ -13,6 +13,8 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
+const DEMO_DURATION = 20 * time.Second
+
 func main() {
 	panicMode := flag.Bool("panic", false, "if set, start two workers and panic halfway through processOrder on the first attempt")
 	flag.Parse()
@@ -95,7 +97,7 @@ func main() {
 
 	slog.Info("durable task enqueued")
 
-	time.Sleep(20 * time.Second)
+	time.Sleep(DEMO_DURATION)
 }
 
 type exampleTaskOutput struct {

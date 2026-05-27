@@ -128,9 +128,9 @@ var (
 )
 
 if task.TimeoutNano.Valid {
-    fnCtx, cancel = context.WithTimeout(context.Background(), time.Duration(task.TimeoutNano.Int64))
+    fnCtx, cancel = context.WithTimeout(ctx, time.Duration(task.TimeoutNano.Int64))
 } else {
-    fnCtx, cancel = context.WithCancel(context.Background())
+    fnCtx, cancel = context.WithCancel(ctx)
 }
 
 defer cancel()
@@ -398,6 +398,37 @@ WHERE
 RETURNING t.*;
 ```
 
+We also need to apply the same `ORDER BY` change to the other locking queries which run alongside `PollTasks`:
+
+```diff
+-- name: PollTasksOnInactiveWorkers :many
+...
+JOIN
+    stale_workers sw ON t.worker_id = sw.id
+WHERE
+    t.status = 'RUNNING'
+- ORDER BY t.id ASC
++ ORDER BY t.priority DESC, t.id ASC
+FOR UPDATE SKIP LOCKED;
+
+-- name: PollTasksPastScheduleTimeout :many
+SELECT id FROM tasks
+WHERE status = 'QUEUED' AND schedule_timeout_at < CURRENT_TIMESTAMP
+- ORDER BY id ASC
++ ORDER BY priority DESC, id ASC
+FOR UPDATE SKIP LOCKED;
+```
+
 **Note:** it's critical that we update all queries which utilize locking to use the same `ORDER BY`, which avoids deadlocks.
 
 That's it! We now have a task queue with a reasonable feature set: concurrency limits, retries, timeouts and priorities.
+
+## Running the demo
+
+The `main.go` file runs different scenarios to test priority, retries, scheduling timeouts and reassignments. After running it:
+
+```bash
+go run .
+```
+
+You'll see the output of tests for each of these scenarios (it can take a few minutes to run).

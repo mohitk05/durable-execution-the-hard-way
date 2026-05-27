@@ -89,10 +89,12 @@ go run .
 You should see an output resembling the following:
 
 ```
-2026/05/26 16:24:58 INFO running first execution, durable events will be created
-2026/05/26 16:24:58 INFO first execution completed, durable events created
-2026/05/26 16:24:58 INFO running second execution, existing durable events will be used
-2026/05/26 16:24:58 WARN non-determinism detected for durable event, existing event has different key task_id=2 event_id=0
-2026/05/26 16:24:58 WARN non-determinism detected as expected task_id=2 event_id=0
-panic: failed to create first durable event: non-determinism detected for durable event
+2026/05/26 20:20:34 INFO running first execution, durable events will be created
+2026/05/26 20:20:34 INFO first execution completed, durable events created
+2026/05/26 20:20:34 INFO running second execution, existing durable events will be used
+2026/05/26 20:20:34 WARN non-determinism detected for durable event, existing event has different key task_id=3 event_id=0
+2026/05/26 20:20:34 WARN non-determinism detected as expected task_id=3 event_id=0
+2026/05/26 20:20:34 WARN non-determinism detected for durable event, existing event has different key task_id=3 event_id=1
+2026/05/26 20:20:34 WARN non-determinism detected as expected task_id=3 event_id=1
+2026/05/26 20:20:34 INFO second execution completed, existing durable events were used
 ```

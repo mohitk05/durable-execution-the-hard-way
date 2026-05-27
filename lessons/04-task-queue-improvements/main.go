@@ -16,6 +16,15 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
+const (
+	STATUS_POLL_INTERVAL    = 1 * time.Second
+	SCHEDULE_TIMEOUT_OFFSET = 2 * time.Second
+	EXECUTION_TIMEOUT       = 10 * time.Second
+	WAIT_FOR_TIMEOUT        = 10 * time.Second
+	WAIT_FOR_PICKUP         = 5 * time.Second
+	WAIT_FOR_REASSIGNMENT   = 35 * time.Second
+)
+
 func main() {
 	dbUrl := os.Getenv("DATABASE_URL")
 
@@ -102,7 +111,7 @@ func runPriorityTasks(ctx context.Context, queries *sql.Queries, pool *pgxpool.P
 		}
 	}()
 
-	ticker := time.NewTicker(1 * time.Second)
+	ticker := time.NewTicker(STATUS_POLL_INTERVAL)
 	defer ticker.Stop()
 
 	for range ticker.C {
@@ -126,10 +135,11 @@ func enqueueExamplePriorityTask(ctx context.Context, queries *sql.Queries, pool 
 	}
 
 	task, err := queries.CreateTask(ctx, pool, sql.CreateTaskParams{
-		Queue:    "default",
-		TaskName: "example_task",
-		Input:    input,
-		Priority: int32(priority),
+		Queue:       "default",
+		TaskName:    "example_task",
+		DisplayName: "example_task",
+		Input:       input,
+		Priority:    int32(priority),
 	})
 
 	if err != nil {
@@ -196,7 +206,7 @@ func runRetryTasks(ctx context.Context, queries *sql.Queries, pool *pgxpool.Pool
 		}
 	}()
 
-	ticker := time.NewTicker(1 * time.Second)
+	ticker := time.NewTicker(STATUS_POLL_INTERVAL)
 	defer ticker.Stop()
 
 	for range ticker.C {
@@ -223,10 +233,11 @@ func enqueueExampleRetryTask(ctx context.Context, queries *sql.Queries, pool *pg
 	}
 
 	task, err := queries.CreateTask(ctx, pool, sql.CreateTaskParams{
-		Queue:      "default",
-		TaskName:   "example_task",
-		Input:      input,
-		MaxRetries: int64(maxRetries),
+		Queue:       "default",
+		TaskName:    "example_task",
+		DisplayName: "example_task",
+		Input:       input,
+		MaxRetries:  int64(maxRetries),
 	})
 
 	if err != nil {
@@ -238,11 +249,12 @@ func enqueueExampleRetryTask(ctx context.Context, queries *sql.Queries, pool *pg
 
 func runScheduleTimeoutTasks(ctx context.Context, queries *sql.Queries, pool *pgxpool.Pool) {
 	task, err := queries.CreateTask(ctx, pool, sql.CreateTaskParams{
-		Queue:    "notaregisteredqueue",
-		TaskName: "notaregisteredtask",
-		Input:    []byte("{}"),
+		Queue:       "notaregisteredqueue",
+		TaskName:    "notaregisteredtask",
+		DisplayName: "notaregisteredtask",
+		Input:       []byte("{}"),
 		ScheduleTimeoutAt: pgtype.Timestamptz{
-			Time:  time.Now().UTC().Add(2 * time.Second),
+			Time:  time.Now().UTC().Add(SCHEDULE_TIMEOUT_OFFSET),
 			Valid: true,
 		},
 	})
@@ -274,7 +286,7 @@ func runScheduleTimeoutTasks(ctx context.Context, queries *sql.Queries, pool *pg
 	}()
 
 	// wait for the scheduled timeout to trigger
-	time.Sleep(10 * time.Second)
+	time.Sleep(WAIT_FOR_TIMEOUT)
 
 	// check that the task was marked as failed due to the schedule timeout
 	fetchedTask, err := queries.GetTask(ctx, pool, task.ID)
@@ -293,11 +305,12 @@ func runScheduleTimeoutTasks(ctx context.Context, queries *sql.Queries, pool *pg
 
 func runReassignmentAndTimeoutTask(ctx context.Context, queries *sql.Queries, pool *pgxpool.Pool) {
 	task, err := queries.CreateTask(ctx, pool, sql.CreateTaskParams{
-		Queue:    "default",
-		TaskName: "example_task",
-		Input:    []byte("{}"),
+		Queue:       "default",
+		TaskName:    "example_task",
+		DisplayName: "example_task",
+		Input:       []byte("{}"),
 		TimeoutNano: pgtype.Int8{
-			Int64: int64(10 * time.Second),
+			Int64: int64(EXECUTION_TIMEOUT),
 			Valid: true,
 		},
 	})
@@ -314,6 +327,9 @@ func runReassignmentAndTimeoutTask(ctx context.Context, queries *sql.Queries, po
 		if ctx.Err() != context.DeadlineExceeded {
 			panic(fmt.Sprintf("expected context error to be DeadlineExceeded, got %v", ctx.Err()))
 		}
+
+		// sleep a bit longer to ensure the execution timeout has passed and we don't race on completion
+		time.Sleep(1 * time.Second)
 
 		return nil, nil
 	}
@@ -341,7 +357,7 @@ func runReassignmentAndTimeoutTask(ctx context.Context, queries *sql.Queries, po
 	}()
 
 	// wait for the worker to pick up the task
-	time.Sleep(5 * time.Second)
+	time.Sleep(WAIT_FOR_PICKUP)
 
 	cancel()
 
@@ -366,7 +382,7 @@ func runReassignmentAndTimeoutTask(ctx context.Context, queries *sql.Queries, po
 	}()
 
 	// wait for the reassignment and timeout to trigger
-	time.Sleep(35 * time.Second)
+	time.Sleep(WAIT_FOR_REASSIGNMENT)
 
 	// check that the task was marked as failed due to the execution timeout
 	fetchedTask, err := queries.GetTask(ctx, pool, task.ID)

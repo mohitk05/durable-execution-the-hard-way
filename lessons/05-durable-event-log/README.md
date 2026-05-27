@@ -173,21 +173,12 @@ INSERT INTO durable_events (
 RETURNING *;
 ```
 
-Now we can write the method `CreateDurableEvent`:
+Now we can write the method `CreateDurableEvent`. Note that the caller is responsible for providing the transaction (this will become relevant in later lessons).
 
 ```go
-func (r *DurableEventLogImpl) CreateDurableEvent(ctx context.Context, options CreateDurableEventOptions) (*sql.DurableEvent, error) {
-	tx, err := r.pool.Begin(ctx)
-
-	if err != nil {
-		slog.Error("failed to begin transaction for creating durable event", "error", err)
-		return nil, err
-	}
-
-	defer tx.Rollback(ctx)
-
+func (r *DurableEventLogImpl) CreateDurableEvent(ctx context.Context, tx sql.DBTX, options CreateDurableEventOptions) (*sql.DurableEvent, error) {
 	// acquire a lock on the durable task
-	_, err = r.queries.AcquireDurableTaskEventLog(ctx, tx, sql.AcquireDurableTaskEventLogParams{
+	_, err := r.queries.AcquireDurableTaskEventLog(ctx, tx, sql.AcquireDurableTaskEventLogParams{
 		Taskid:     options.TaskID,
 		Retrycount: options.RetryCount,
 		Workerid:   options.WorkerID,
@@ -224,13 +215,6 @@ func (r *DurableEventLogImpl) CreateDurableEvent(ctx context.Context, options Cr
 
 	if err != nil {
 		slog.Error("failed to create durable event for task", "error", err)
-		return nil, err
-	}
-
-	err = tx.Commit(ctx)
-
-	if err != nil {
-		slog.Error("failed to commit transaction for creating durable event", "error", err)
 		return nil, err
 	}
 

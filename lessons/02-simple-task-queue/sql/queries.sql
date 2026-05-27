@@ -39,4 +39,5 @@ SET
     output = $3
 WHERE
     id = $1
+    AND status = 'RUNNING'
 RETURNING *;

@@ -18,6 +18,8 @@ So far, we've simply created tasks by calling the `CreateTask` query, which inse
 type DurableContext interface {
     context.Context
 
+    RetryCount() int64
+
     RunTask(ctx context.Context, taskName string, in []byte) (out []byte, err error)
 }
 ```
@@ -149,7 +151,7 @@ func (w *Worker) dispatch(ctx context.Context, task *sql.Task) {
 
 Let's try this out! We now have the ability to create a durable task and register it with the worker, alongside our other regular tasks:
 
-```go
+```bash
 go run .
 ```
 
@@ -170,7 +172,7 @@ You should see something like:
 
 Now, let's ensure that our durable task is able to recover from failure by simulating a worker going down mid-execution of a durable task. We'll add an artificial `panic` if we're on the first retry of the durable task. We can simulate this by running:
 
-```
+```bash
 go run . -panic
 ```
 

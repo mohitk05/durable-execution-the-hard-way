@@ -17,7 +17,13 @@ import (
 	"golang.org/x/sync/errgroup"
 )
 
-const INACTIVITY_THRESHOLD_SECONDS = 10
+const (
+	INACTIVITY_THRESHOLD_SECONDS   = 10
+	POLL_INTERVAL                  = 1 * time.Second
+	WORKER_HEARTBEAT_INTERVAL      = 4 * time.Second
+	STALE_WORKER_TICK_INTERVAL     = 5 * time.Second
+	SCHEDULE_TIMEOUT_TICK_INTERVAL = 5 * time.Second
+)
 
 // TaskFunction is called by the worker when it receives a task. Inputs and outputs are assumed
 // to be JSON byte slices.
@@ -120,7 +126,7 @@ func (w *Worker) Drain() error {
 }
 
 func (w *Worker) runPoller(ctx context.Context, queue string) error {
-	t := time.NewTicker(1 * time.Second)
+	t := time.NewTicker(POLL_INTERVAL)
 
 	defer t.Stop()
 
@@ -132,7 +138,9 @@ func (w *Worker) runPoller(ctx context.Context, queue string) error {
 			tasks, err := w.poll(ctx, queue, w.concurrency-int32(len(w.sem)))
 
 			if err != nil {
-				slog.Error("failed to poll for tasks", "error", err)
+				if !errors.Is(err, context.Canceled) {
+					slog.Error("failed to poll for tasks", "error", err)
+				}
 				continue
 			}
 
@@ -144,7 +152,7 @@ func (w *Worker) runPoller(ctx context.Context, queue string) error {
 }
 
 func (w *Worker) runWorkerHeartbeat(ctx context.Context) error {
-	heartbeatTicker := time.NewTicker(4 * time.Second)
+	heartbeatTicker := time.NewTicker(WORKER_HEARTBEAT_INTERVAL)
 	defer heartbeatTicker.Stop()
 
 	for {
@@ -154,7 +162,7 @@ func (w *Worker) runWorkerHeartbeat(ctx context.Context) error {
 		case <-heartbeatTicker.C:
 			_, err := w.queries.UpdateWorkerHeartbeat(ctx, w.pool, w.id)
 
-			if err != nil {
+			if err != nil && !errors.Is(err, context.Canceled) {
 				slog.Error("failed to update worker heartbeat", "worker_id", w.id, "error", err)
 			}
 		}
@@ -162,7 +170,7 @@ func (w *Worker) runWorkerHeartbeat(ctx context.Context) error {
 }
 
 func (w *Worker) runStaleWorkerReassignment(ctx context.Context) error {
-	staleWorkerTicker := time.NewTicker(5 * time.Second)
+	staleWorkerTicker := time.NewTicker(STALE_WORKER_TICK_INTERVAL)
 	defer staleWorkerTicker.Stop()
 
 	for {
@@ -170,71 +178,74 @@ func (w *Worker) runStaleWorkerReassignment(ctx context.Context) error {
 		case <-ctx.Done():
 			return nil
 		case <-staleWorkerTicker.C:
-			tx, err := w.pool.Begin(ctx)
-
-			if err != nil {
-				slog.Error("failed to begin transaction for reassigning stale worker tasks", "error", err)
-				continue
-			}
-
-			defer tx.Rollback(ctx)
-
-			tasks, err := w.queries.PollTasksOnInactiveWorkers(ctx, tx, INACTIVITY_THRESHOLD_SECONDS)
-
-			if err != nil {
-				slog.Error("failed to poll for tasks on inactive workers", "error", err)
-				continue
-			}
-
-			for _, task := range tasks {
-				if task.IsDurable {
-					// eviction: preserve event log, no retry_count bump
-					_, err := w.queries.ReassignTask(ctx, tx, task.ID)
-
-					if err != nil {
-						slog.Error("failed to evict durable task from inactive worker", "task_id", task.ID, "error", err)
-						continue
-					}
-
-					slog.Info("evicted durable task from inactive worker", "task_id", task.ID)
-				} else {
-					// retry: same code path as a regular task failure
-					errJson, err := json.Marshal(TaskError{
-						Err: "worker became inactive before task completed",
-					})
-
-					if err != nil {
-						slog.Error("failed to marshal task error for stale-worker reassignment", "task_id", task.ID, "error", err)
-						continue
-					}
-
-					_, err = w.queries.UpdateTaskFailed(ctx, tx, sql.UpdateTaskFailedParams{
-						ID:          task.ID,
-						Isretryable: true,
-						Output:      errJson,
-					})
-
-					if err != nil {
-						slog.Error("failed to retry regular task from inactive worker", "task_id", task.ID, "error", err)
-						continue
-					}
-
-					slog.Info("reassigned regular task from inactive worker as retry", "task_id", task.ID)
-				}
-			}
-
-			err = tx.Commit(ctx)
-
-			if err != nil {
-				slog.Error("failed to commit transaction for reassigning stale worker tasks", "error", err)
-				continue
+			if err := w.reassignStaleWorkers(ctx); err != nil && !errors.Is(err, context.Canceled) {
+				slog.Error("failed to reassign stale worker tasks", "error", err)
 			}
 		}
 	}
 }
 
+func (w *Worker) reassignStaleWorkers(ctx context.Context) error {
+	tx, err := w.pool.Begin(ctx)
+
+	if err != nil {
+		return err
+	}
+
+	defer tx.Rollback(ctx)
+
+	tasks, err := w.queries.PollTasksOnInactiveWorkers(ctx, tx, INACTIVITY_THRESHOLD_SECONDS)
+
+	if err != nil {
+		return fmt.Errorf("failed to poll for tasks on inactive workers: %w", err)
+	}
+
+	for _, task := range tasks {
+		if task.IsDurable {
+			// eviction: preserve event log, no retry_count bump
+			_, err := w.queries.ReassignTask(ctx, tx, task.ID)
+
+			if err != nil {
+				if !errors.Is(err, context.Canceled) {
+					slog.Error("failed to evict durable task from inactive worker", "task_id", task.ID, "error", err)
+				}
+				continue
+			}
+
+			slog.Info("evicted durable task from inactive worker", "task_id", task.ID)
+		} else {
+			// retry: same code path as a regular task failure
+			errJson, err := json.Marshal(TaskError{
+				Err: "worker became inactive before task completed",
+			})
+
+			if err != nil {
+				slog.Error("failed to marshal task error for stale-worker reassignment", "task_id", task.ID, "error", err)
+				continue
+			}
+
+			_, err = w.queries.UpdateTaskFailed(ctx, tx, sql.UpdateTaskFailedParams{
+				ID:          task.ID,
+				Isretryable: true,
+				Output:      errJson,
+			})
+
+			if err != nil {
+				if !errors.Is(err, context.Canceled) {
+					slog.Error("failed to retry regular task from inactive worker", "task_id", task.ID, "error", err)
+				}
+				continue
+			}
+
+			slog.Info("reassigned regular task from inactive worker as retry", "task_id", task.ID)
+		}
+	}
+
+	return tx.Commit(ctx)
+}
+
 func (w *Worker) runSchedulingTimeout(ctx context.Context) error {
-	scheduleTimeoutTicker := time.NewTicker(5 * time.Second)
+	scheduleTimeoutTicker := time.NewTicker(SCHEDULE_TIMEOUT_TICK_INTERVAL)
 	defer scheduleTimeoutTicker.Stop()
 
 	for {
@@ -242,54 +253,54 @@ func (w *Worker) runSchedulingTimeout(ctx context.Context) error {
 		case <-ctx.Done():
 			return nil
 		case <-scheduleTimeoutTicker.C:
-			tx, err := w.pool.Begin(ctx)
-
-			if err != nil {
-				slog.Error("failed to begin transaction for scheduling task timeouts", "error", err)
-				continue
-			}
-
-			defer tx.Rollback(ctx)
-
-			tasks, err := w.queries.PollTasksPastScheduleTimeout(ctx, tx)
-
-			if err != nil {
-				slog.Error("failed to poll for tasks past schedule timeout", "error", err)
-				continue
-			}
-
-			errJson, err := json.Marshal(TaskError{
-				Err: "task was not picked up by a worker within the scheduled time limit",
-			})
-
-			if err != nil {
-				slog.Error("failed to marshal task error for tasks past schedule timeout", "error", err)
-				continue
-			}
-
-			for _, task := range tasks {
-				_, err := w.queries.UpdateTaskFailed(ctx, tx, sql.UpdateTaskFailedParams{
-					Isretryable: false,
-					ID:          task,
-					Output:      errJson,
-				})
-
-				if err != nil {
-					slog.Error("failed to fail task past schedule timeout", "task_id", task, "error", err)
-					continue
-				}
-
-				slog.Info("failed task past schedule timeout", "task_id", task)
-			}
-
-			err = tx.Commit(ctx)
-
-			if err != nil {
-				slog.Error("failed to commit transaction for scheduling task timeouts", "error", err)
-				continue
+			if err := w.processSchedulingTimeouts(ctx); err != nil && !errors.Is(err, context.Canceled) {
+				slog.Error("failed to process scheduling task timeouts", "error", err)
 			}
 		}
 	}
+}
+
+func (w *Worker) processSchedulingTimeouts(ctx context.Context) error {
+	tx, err := w.pool.Begin(ctx)
+
+	if err != nil {
+		return err
+	}
+
+	defer tx.Rollback(ctx)
+
+	tasks, err := w.queries.PollTasksPastScheduleTimeout(ctx, tx)
+
+	if err != nil {
+		return fmt.Errorf("failed to poll for tasks past schedule timeout: %w", err)
+	}
+
+	errJson, err := json.Marshal(TaskError{
+		Err: "task was not picked up by a worker within the scheduled time limit",
+	})
+
+	if err != nil {
+		return fmt.Errorf("failed to marshal task error: %w", err)
+	}
+
+	for _, task := range tasks {
+		_, err := w.queries.UpdateTaskFailed(ctx, tx, sql.UpdateTaskFailedParams{
+			Isretryable: false,
+			ID:          task,
+			Output:      errJson,
+		})
+
+		if err != nil {
+			if !errors.Is(err, context.Canceled) {
+				slog.Error("failed to fail task past schedule timeout", "task_id", task, "error", err)
+			}
+			continue
+		}
+
+		slog.Info("failed task past schedule timeout", "task_id", task)
+	}
+
+	return tx.Commit(ctx)
 }
 
 func (w *Worker) getFunction(name string, isDurable bool) (TaskFunction, DurableTaskFunction, bool) {
@@ -323,7 +334,7 @@ func (w *Worker) dispatch(ctx context.Context, task *sql.Task) {
 
 		_, err := w.markAsFailed(ctx, task.ID, fmt.Errorf("no %s function registered for name: %s", funcKind, task.TaskName), false)
 
-		if err != nil {
+		if err != nil && !errors.Is(err, context.Canceled) {
 			slog.Error("failed to mark task as failed", "task_id", task.ID, "error", err)
 		}
 
@@ -344,7 +355,7 @@ func (w *Worker) dispatch(ctx context.Context, task *sql.Task) {
 
 				_, err = w.markAsFailed(ctx, task.ID, err, true)
 
-				if err != nil {
+				if err != nil && !errors.Is(err, context.Canceled) {
 					slog.Error("failed to mark task as failed after panic", "task_id", task.ID, "error", err)
 				}
 			}
@@ -380,7 +391,9 @@ func (w *Worker) dispatch(ctx context.Context, task *sql.Task) {
 				_, err := w.markAsFailed(ctx, task.ID, fmt.Errorf("task timed out after %d nanoseconds", task.TimeoutNano.Int64), true)
 
 				if err != nil {
-					slog.Error("failed to mark task as failed after timeout", "task_id", task.ID, "error", err)
+					if !errors.Is(err, context.Canceled) {
+						slog.Error("failed to mark task as failed after timeout", "task_id", task.ID, "error", err)
+					}
 				} else {
 					wasTimedOutMu.Lock()
 					wasTimedOut = true
@@ -401,20 +414,7 @@ func (w *Worker) dispatch(ctx context.Context, task *sql.Task) {
 			out, err = durableFn(durableCtx, task.Input)
 		}
 
-		// if the task errors, mark it as errored in the database
-		if err != nil {
-			var nre NonRetryableError
-			isNonRetryable := errors.As(err, &nre)
-
-			_, err = w.markAsFailed(ctx, task.ID, err, !isNonRetryable)
-
-			if err != nil {
-				slog.Error("failed to mark task as failed", "task_id", task.ID, "error", err)
-			}
-
-			return
-		}
-
+		// if the task was already failed by the timeout goroutine, don't double-handle it
 		wasTimedOutMu.Lock()
 		if wasTimedOut {
 			wasTimedOutMu.Unlock()
@@ -422,10 +422,24 @@ func (w *Worker) dispatch(ctx context.Context, task *sql.Task) {
 		}
 		wasTimedOutMu.Unlock()
 
+		// if the task errors, mark it as errored in the database
+		if err != nil {
+			var nre NonRetryableError
+			isNonRetryable := errors.As(err, &nre)
+
+			_, err = w.markAsFailed(ctx, task.ID, err, !isNonRetryable)
+
+			if err != nil && !errors.Is(err, context.Canceled) {
+				slog.Error("failed to mark task as failed", "task_id", task.ID, "error", err)
+			}
+
+			return
+		}
+
 		// if the task completes successfully, mark it as completed in the database
 		_, err = w.markAsCompleted(ctx, task.ID, out)
 
-		if err != nil {
+		if err != nil && !errors.Is(err, context.Canceled) {
 			slog.Error("failed to mark task as completed", "task_id", task.ID, "error", err)
 		}
 	}()
