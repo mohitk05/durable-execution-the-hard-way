@@ -192,3 +192,9 @@ We should see:
 2026/05/26 15:29:59 INFO marking task as completed task_id=43
 2026/05/26 15:29:59 INFO marking task as completed task_id=41
 ```
+
+## That's it for now
+
+These files: [durable_context.go](./durable_context.go), [durable_event_log.go](./durable_event_log.go), [worker.go](./worker.go), and the [sql files](./sql) implement a minimal, working example of a workflow engine which implements durable execution.
+
+More lessons will be announced on [Twitter](https://x.com/abelanger5)!
