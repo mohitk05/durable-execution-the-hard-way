@@ -195,6 +195,6 @@ We should see:
 
 ## That's it for now
 
-These files: [durable_context.go](./durable_context.go), [durable_event_log.go](./durable_event_log.go), [worker.go](./worker.go), and the [sql files](./sql) implement a minimal, working example of a workflow engine which implements durable execution.
+These files: [durable_context.go](./durable_context.go), [durable_event_log.go](./durable_event_log.go), [worker.go](./worker.go), and the [sql files](./sql) implement a minimal, working example of a durable execution engine.
 
 More lessons will be announced on [Twitter](https://x.com/abelanger5)!
