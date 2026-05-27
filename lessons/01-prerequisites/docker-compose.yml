@@ -1,9 +1,15 @@
+name: "durable-execution-the-hard-way"
 services:
   postgres:
-    image: postgres:16
+    image: postgres:18
     environment:
       POSTGRES_USER: hatchet
       POSTGRES_PASSWORD: hatchet
       POSTGRES_DB: hatchet
     ports:
       - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql
+
+volumes:
+  postgres_data:
