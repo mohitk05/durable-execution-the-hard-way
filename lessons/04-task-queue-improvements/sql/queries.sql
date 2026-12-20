@@ -123,3 +123,15 @@ WHERE
     AND schedule_timeout_at < CURRENT_TIMESTAMP
 ORDER BY priority DESC, id ASC
 FOR UPDATE SKIP LOCKED;
+
+-- name: UpdateQueuedTaskFailed :one
+-- Fails a task which is still waiting in the queue (for example, because it hit its scheduling timeout).
+UPDATE
+    tasks
+SET
+    status = 'FAILED',
+    output = @output::jsonb
+WHERE
+    id = @id
+    AND status = 'QUEUED'
+RETURNING *;

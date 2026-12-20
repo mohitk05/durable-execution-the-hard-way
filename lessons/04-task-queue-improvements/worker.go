@@ -1,8 +1,10 @@
 package main
 
+// CHALLENGE: extend the task queue with retries, timeouts, worker heartbeats and priorities.
+// Complete each STEP below, in order. Add imports as you need them.
+
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -12,13 +14,13 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/hatchet-dev/durable-execution-the-hard-way/lessons/04-task-queue-improvements/sql"
-	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"golang.org/x/sync/errgroup"
 )
 
-const (
-	INACTIVITY_THRESHOLD_SECONDS   = 10
+const INACTIVITY_THRESHOLD_SECONDS = 10
+
+// these are variables (not constants) so that tests can shorten them
+var (
 	POLL_INTERVAL                  = 1 * time.Second
 	WORKER_HEARTBEAT_INTERVAL      = 4 * time.Second
 	STALE_WORKER_TICK_INTERVAL     = 5 * time.Second
@@ -86,30 +88,6 @@ func (w *Worker) RegisterFunction(name string, fn TaskFunction) {
 	w.functions.Store(name, fn)
 }
 
-// Start begins a new polling ticker which periodically calls PollTasks to query for new
-// tasks from the given queue
-func (w *Worker) Start(ctx context.Context, queue string) error {
-	eg := errgroup.Group{}
-
-	eg.Go(func() error {
-		return w.runPoller(ctx, queue)
-	})
-
-	eg.Go(func() error {
-		return w.runWorkerHeartbeat(ctx)
-	})
-
-	eg.Go(func() error {
-		return w.runStaleWorkerReassignment(ctx)
-	})
-
-	eg.Go(func() error {
-		return w.runSchedulingTimeout(ctx)
-	})
-
-	return eg.Wait()
-}
-
 func (w *Worker) Drain() error {
 	for range cap(w.sem) {
 		w.sem <- struct{}{}
@@ -153,7 +131,7 @@ func (w *Worker) runWorkerHeartbeat(ctx context.Context) error {
 		case <-ctx.Done():
 			return nil
 		case <-heartbeatTicker.C:
-			_, err := w.queries.UpdateWorkerHeartbeat(ctx, w.pool, w.id)
+			err := w.sendHeartbeat(ctx)
 
 			if err != nil && !errors.Is(err, context.Canceled) {
 				slog.Error("failed to update worker heartbeat", "worker_id", w.id, "error", err)
@@ -178,37 +156,6 @@ func (w *Worker) runStaleWorkerReassignment(ctx context.Context) error {
 	}
 }
 
-func (w *Worker) reassignStaleWorkers(ctx context.Context) error {
-	tx, err := w.pool.Begin(ctx)
-
-	if err != nil {
-		return err
-	}
-
-	defer tx.Rollback(ctx)
-
-	tasks, err := w.queries.PollTasksOnInactiveWorkers(ctx, tx, INACTIVITY_THRESHOLD_SECONDS)
-
-	if err != nil {
-		return fmt.Errorf("failed to poll for tasks on inactive workers: %w", err)
-	}
-
-	for _, task := range tasks {
-		_, err := w.queries.ReassignTask(ctx, tx, task)
-
-		if err != nil {
-			if !errors.Is(err, context.Canceled) {
-				slog.Error("failed to reassign task from inactive worker", "task_id", task, "error", err)
-			}
-			continue
-		}
-
-		slog.Info("reassigned task from inactive worker", "task_id", task)
-	}
-
-	return tx.Commit(ctx)
-}
-
 func (w *Worker) runSchedulingTimeout(ctx context.Context) error {
 	scheduleTimeoutTicker := time.NewTicker(SCHEDULE_TIMEOUT_TICK_INTERVAL)
 	defer scheduleTimeoutTicker.Stop()
@@ -223,49 +170,6 @@ func (w *Worker) runSchedulingTimeout(ctx context.Context) error {
 			}
 		}
 	}
-}
-
-func (w *Worker) processSchedulingTimeouts(ctx context.Context) error {
-	tx, err := w.pool.Begin(ctx)
-
-	if err != nil {
-		return err
-	}
-
-	defer tx.Rollback(ctx)
-
-	tasks, err := w.queries.PollTasksPastScheduleTimeout(ctx, tx)
-
-	if err != nil {
-		return fmt.Errorf("failed to poll for tasks past schedule timeout: %w", err)
-	}
-
-	errJson, err := json.Marshal(TaskError{
-		Err: "task was not picked up by a worker within the scheduled time limit",
-	})
-
-	if err != nil {
-		return fmt.Errorf("failed to marshal task error: %w", err)
-	}
-
-	for _, task := range tasks {
-		_, err := w.queries.UpdateTaskFailed(ctx, tx, sql.UpdateTaskFailedParams{
-			Isretryable: false,
-			ID:          task,
-			Output:      errJson,
-		})
-
-		if err != nil {
-			if !errors.Is(err, context.Canceled) {
-				slog.Error("failed to fail task past schedule timeout", "task_id", task, "error", err)
-			}
-			continue
-		}
-
-		slog.Info("failed task past schedule timeout", "task_id", task)
-	}
-
-	return tx.Commit(ctx)
 }
 
 func (w *Worker) getFunction(name string) (TaskFunction, bool) {
@@ -313,92 +217,8 @@ func (w *Worker) dispatch(ctx context.Context, task *sql.Task) {
 			<-w.sem
 		}()
 
-		// initialize a new context for the function with a timeout value
-		var (
-			fnCtx  context.Context
-			cancel context.CancelFunc
-		)
-
-		if task.TimeoutNano.Valid {
-			fnCtx, cancel = context.WithTimeout(ctx, time.Duration(task.TimeoutNano.Int64))
-		} else {
-			fnCtx, cancel = context.WithCancel(ctx)
-		}
-
-		defer cancel()
-
-		wasTimedOut := false
-		wasTimedOutMu := sync.Mutex{}
-
-		// we must track cancellations in a separate goroutine, since the function may not return immediately when the
-		// function is cancelled
-		go func() {
-			<-fnCtx.Done()
-
-			if errors.Is(fnCtx.Err(), context.DeadlineExceeded) {
-				slog.Error("task timed out", "task_id", task.ID)
-
-				_, err := w.markAsFailed(ctx, task.ID, fmt.Errorf("task timed out after %d nanoseconds", task.TimeoutNano.Int64), true)
-
-				if err != nil {
-					if !errors.Is(err, context.Canceled) {
-						slog.Error("failed to mark task as failed after timeout", "task_id", task.ID, "error", err)
-					}
-				} else {
-					wasTimedOutMu.Lock()
-					wasTimedOut = true
-					wasTimedOutMu.Unlock()
-				}
-			}
-		}()
-
-		out, err := fn(fnCtx, task.Input)
-
-		// if the task was already failed by the timeout goroutine, don't double-handle it
-		wasTimedOutMu.Lock()
-		if wasTimedOut {
-			wasTimedOutMu.Unlock()
-			return
-		}
-		wasTimedOutMu.Unlock()
-
-		// if the task errors, mark it as errored in the database
-		if err != nil {
-			var nre NonRetryableError
-			isNonRetryable := errors.As(err, &nre)
-
-			_, err = w.markAsFailed(ctx, task.ID, err, !isNonRetryable)
-
-			if err != nil && !errors.Is(err, context.Canceled) {
-				slog.Error("failed to mark task as failed", "task_id", task.ID, "error", err)
-			}
-
-			return
-		}
-
-		// if the task completes successfully, mark it as completed in the database
-		_, err = w.markAsCompleted(ctx, task.ID, out)
-
-		if err != nil && !errors.Is(err, context.Canceled) {
-			slog.Error("failed to mark task as completed", "task_id", task.ID, "error", err)
-		}
+		w.runTask(ctx, task, fn)
 	}()
-}
-
-func (w *Worker) markAsFailed(ctx context.Context, taskId int64, err error, isRetryable bool) (*sql.Task, error) {
-	errJson, err := json.Marshal(TaskError{
-		Err: err.Error(),
-	})
-
-	if err != nil {
-		return nil, err
-	}
-
-	return w.queries.UpdateTaskFailed(ctx, w.pool, sql.UpdateTaskFailedParams{
-		ID:          taskId,
-		Isretryable: isRetryable,
-		Output:      errJson,
-	})
 }
 
 func (w *Worker) markAsCompleted(ctx context.Context, taskId int64, output []byte) (*sql.Task, error) {
@@ -410,13 +230,40 @@ func (w *Worker) markAsCompleted(ctx context.Context, taskId int64, output []byt
 	})
 }
 
+// STEP 1: claim up to `limit` tasks from the queue for this worker, highest priority first.
 func (w *Worker) poll(ctx context.Context, queue string, limit int32) ([]*sql.Task, error) {
-	return w.queries.PollTasks(ctx, w.pool, sql.PollTasksParams{
-		Limit: pgtype.Int4{
-			Int32: limit,
-			Valid: true,
-		},
-		Queue:    queue,
-		WorkerID: &w.id,
-	})
+	panic("TODO: implement poll")
+}
+
+// STEP 2: record that a task failed, along with why (a JSON-encoded TaskError). If the failure is retryable
+// and the task has retries left, it should go back in the queue instead of being failed for good.
+func (w *Worker) markAsFailed(ctx context.Context, taskId int64, err error, isRetryable bool) (*sql.Task, error) {
+	panic("TODO: implement markAsFailed")
+}
+
+// STEP 3: run fn for the task and record the outcome. The task's execution timeout (if any) must be enforced,
+// and a NonRetryableError must not be retried.
+func (w *Worker) runTask(ctx context.Context, task *sql.Task, fn TaskFunction) {
+	panic("TODO: implement runTask")
+}
+
+// STEP 4: let the database know this worker is still alive.
+func (w *Worker) sendHeartbeat(ctx context.Context) error {
+	panic("TODO: implement sendHeartbeat")
+}
+
+// STEP 5: put tasks that are running on workers which stopped sending heartbeats back in the queue.
+func (w *Worker) reassignStaleWorkers(ctx context.Context) error {
+	panic("TODO: implement reassignStaleWorkers")
+}
+
+// STEP 6: fail queued tasks which were not picked up before their scheduling timeout.
+func (w *Worker) processSchedulingTimeouts(ctx context.Context) error {
+	panic("TODO: implement processSchedulingTimeouts")
+}
+
+// STEP 7: run everything this worker needs in the background (polling, heartbeats, stale worker reassignment,
+// scheduling timeouts) until ctx is cancelled.
+func (w *Worker) Start(ctx context.Context, queue string) error {
+	panic("TODO: implement Start")
 }

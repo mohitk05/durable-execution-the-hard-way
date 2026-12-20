@@ -1,9 +1,10 @@
 package main
 
+// CHALLENGE: make the durable event log detect non-determinism.
+// Complete each STEP below, in order. Add imports as you need them.
+
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"log/slog"
 
@@ -74,9 +75,9 @@ func (r *DurableEventLogImpl) CreateDurableEvent(ctx context.Context, tx sql.DBT
 		slog.Error("failed to get durable task event for creating durable event", "error", err)
 		return nil, err
 	} else if existingEvent != nil && !errors.Is(err, pgx.ErrNoRows) {
-		if existingEvent.Key != key {
+		if err := checkDeterminism(existingEvent, key); err != nil {
 			slog.Warn("non-determinism detected for durable event, existing event has different key", "task_id", options.TaskID, "event_id", options.EventID)
-			return nil, NonDeterminismErr
+			return nil, err
 		}
 
 		slog.Info("durable event already exists for task, returning existing event", "task_id", options.TaskID, "event_id", options.EventID)
@@ -98,21 +99,13 @@ func (r *DurableEventLogImpl) CreateDurableEvent(ctx context.Context, tx sql.DBT
 	return createdEvent, nil
 }
 
+// STEP 1: derive a stable key for an event from its kind, the task name, and its data.
 func createKey(kind sql.DurableEventKind, taskName string, data []byte) string {
-	dataToHash := []byte(kind)
-	dataToHash = append(dataToHash, 0x00)
-	dataToHash = append(dataToHash, []byte(taskName)...)
-	dataToHash = append(dataToHash, 0x00)
+	panic("TODO: implement createKey")
+}
 
-	if data != nil {
-		dataToHash = append(dataToHash, data...)
-	}
-
-	h := sha256.New()
-	h.Write(dataToHash)
-	hashBytes := h.Sum(nil)
-	key := make([]byte, hex.EncodedLen(len(hashBytes)))
-	hex.Encode(key, hashBytes)
-
-	return string(key)
+// STEP 2: return NonDeterminismErr if the event already in the log doesn't match the key
+// computed for this execution.
+func checkDeterminism(existing *sql.DurableEvent, key string) error {
+	panic("TODO: implement checkDeterminism")
 }
