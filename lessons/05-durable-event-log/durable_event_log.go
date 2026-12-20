@@ -1,13 +1,15 @@
 package main
 
+// CHALLENGE: build the durable event log: the record of every action a durable task has
+// taken, so that it can resume from where it left off.
+// Complete each STEP below, in order. Add imports as you need them.
+
 import (
 	"context"
 	"errors"
-	"log/slog"
 
 	"github.com/google/uuid"
 	"github.com/hatchet-dev/durable-execution-the-hard-way/lessons/05-durable-event-log/sql"
-	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -33,47 +35,17 @@ func NewDurableEventLogRepository(pool *pgxpool.Pool, queries *sql.Queries) *Dur
 	}
 }
 
+// STEP 1: lock the task row if (task id, retry count, worker id) is still its live running instance, otherwise return ErrDurableTaskNotAcquired.
+func (r *DurableEventLogImpl) acquireEventLog(ctx context.Context, tx sql.DBTX, options CreateDurableEventOptions) error {
+	panic("TODO: implement acquireEventLog")
+}
+
+// STEP 2: return the event at (task id, event id), or nil with no error if there isn't one.
+func (r *DurableEventLogImpl) getExistingEvent(ctx context.Context, tx sql.DBTX, options CreateDurableEventOptions) (*sql.DurableEvent, error) {
+	panic("TODO: implement getExistingEvent")
+}
+
+// STEP 3: append the event to the log, or return the existing one if it was already written. Only the lock holder may write.
 func (r *DurableEventLogImpl) CreateDurableEvent(ctx context.Context, tx sql.DBTX, options CreateDurableEventOptions) (*sql.DurableEvent, error) {
-	// acquire a lock on the durable task
-	_, err := r.queries.AcquireDurableTaskEventLog(ctx, tx, sql.AcquireDurableTaskEventLogParams{
-		Taskid:     options.TaskID,
-		Retrycount: options.RetryCount,
-		Workerid:   options.WorkerID,
-	})
-
-	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			slog.Info("no durable task found to acquire lock for creating durable event", "task_id", options.TaskID, "retry_count", options.RetryCount)
-			return nil, ErrDurableTaskNotAcquired
-		}
-
-		slog.Error("failed to acquire lock on durable task for creating durable event", "error", err)
-		return nil, err
-	}
-
-	existingEvent, err := r.queries.GetDurableTaskEvent(ctx, tx, sql.GetDurableTaskEventParams{
-		TaskID:  options.TaskID,
-		EventID: options.EventID,
-	})
-
-	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-		slog.Error("failed to get durable task event for creating durable event", "error", err)
-		return nil, err
-	} else if existingEvent != nil && !errors.Is(err, pgx.ErrNoRows) {
-		slog.Info("durable event already exists for task, returning existing event", "task_id", options.TaskID, "event_id", options.EventID)
-		return existingEvent, nil
-	}
-
-	createdEvent, err := r.queries.CreateDurableTaskEvent(ctx, tx, sql.CreateDurableTaskEventParams{
-		TaskID:  options.TaskID,
-		EventID: options.EventID,
-		Kind:    options.Kind,
-	})
-
-	if err != nil {
-		slog.Error("failed to create durable event for task", "error", err)
-		return nil, err
-	}
-
-	return createdEvent, nil
+	panic("TODO: implement CreateDurableEvent")
 }

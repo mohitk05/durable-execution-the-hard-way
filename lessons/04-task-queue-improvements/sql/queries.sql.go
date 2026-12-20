@@ -288,6 +288,46 @@ func (q *Queries) ReassignTask(ctx context.Context, db DBTX, id int64) (*Task, e
 	return &i, err
 }
 
+const updateQueuedTaskFailed = `-- name: UpdateQueuedTaskFailed :one
+UPDATE
+    tasks
+SET
+    status = 'FAILED',
+    output = $1::jsonb
+WHERE
+    id = $2
+    AND status = 'QUEUED'
+RETURNING id, inserted_at, queue, task_name, display_name, input, output, status, retry_count, max_retries, timeout_nano, worker_id, schedule_timeout_at, priority
+`
+
+type UpdateQueuedTaskFailedParams struct {
+	Output []byte `json:"output"`
+	ID     int64  `json:"id"`
+}
+
+// Fails a task which is still waiting in the queue (for example, because it hit its scheduling timeout).
+func (q *Queries) UpdateQueuedTaskFailed(ctx context.Context, db DBTX, arg UpdateQueuedTaskFailedParams) (*Task, error) {
+	row := db.QueryRow(ctx, updateQueuedTaskFailed, arg.Output, arg.ID)
+	var i Task
+	err := row.Scan(
+		&i.ID,
+		&i.InsertedAt,
+		&i.Queue,
+		&i.TaskName,
+		&i.DisplayName,
+		&i.Input,
+		&i.Output,
+		&i.Status,
+		&i.RetryCount,
+		&i.MaxRetries,
+		&i.TimeoutNano,
+		&i.WorkerID,
+		&i.ScheduleTimeoutAt,
+		&i.Priority,
+	)
+	return &i, err
+}
+
 const updateTaskCompleted = `-- name: UpdateTaskCompleted :one
 UPDATE
     tasks

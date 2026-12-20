@@ -14,6 +14,15 @@ In our previous task queue implementation, there's an issue: the worker can remo
 
 This is easiest to conceptualize as "slots" on the worker. Each worker has a finite number of slots, and when a slot is filled, it isn't released until the task is completed.
 
+## Challenge
+
+Your job is to give the worker from lesson 02 a fixed number of **slots**, so it never runs more than `concurrency` tasks at once, however many are waiting in the queue. By the end, a worker with 100 slots facing 1000 queued tasks should burn the queue down while never running more than 100 at a time. It should also be able to shut down cleanly, waiting for in-flight tasks to finish instead of abandoning them.
+
+Everything else in [`worker.go`](./worker.go) is carried over from lesson 02. The new parts are marked with `STEP`s, to complete in order. Check your progress with `go test -v .`, and finish by running `go run .`. A full reference solution is in [`solutions/worker.go`](./solutions/worker.go).
+
+<details>
+<summary>Spoilers</summary>
+
 ## Implementing worker slots
 
 We need to track the functions which are running on the worker, and dynamically modify the `LIMIT` clause on the `PollTasks` query to ensure that the worker can't accept more work than it can handle.
@@ -70,3 +79,5 @@ You should see output like the following:
 2026/05/05 16:35:33 INFO processed tasks count=1000 semaphore_size=0
 2026/05/05 16:35:33 INFO processed all tasks, exiting
 ```
+
+</details>

@@ -10,6 +10,21 @@ Apply the schema for this lesson:
 psql $DATABASE_URL -f sql/schema.sql
 ```
 
+## Challenge
+
+Your job is to make the task queue from the previous lesson production-worthy. By the end, a worker in [`worker.go`](./worker.go) should:
+
+- claim higher priority tasks first,
+- retry failed tasks (unless the failure is marked non-retryable), and fail tasks that exceed their execution timeout,
+- send heartbeats so that tasks running on a dead worker are put back in the queue,
+- fail tasks which sat in the queue for too long without being picked up,
+- run all of the above in the background for as long as it's started.
+
+`worker.go` is a skeleton with seven `STEP`s to complete, in order. Check your progress with `go test -v .`, and finish by running `go run .`. The sections below explain how it all works, so open them if you get stuck. A full reference solution is in [`solutions/worker.go`](./solutions/worker.go).
+
+<details>
+<summary>Spoilers</summary>
+
 ## Retries
 
 One of the most important features of a task queue is being able to retry a task which has failed, in the hope that the failure is transient and that restarting the task will make it succeed. For example, perhaps the task is responsible for making an API call to a third-party service, and that service is currently down. Retrying at some point in the future will likely make that task succeed.
@@ -290,6 +305,21 @@ CREATE TABLE tasks (
 + CREATE INDEX tasks_schedule_timeout_at_idx ON tasks (status, schedule_timeout_at, id);
 ```
 
+We also need a query to fail a task that is still `QUEUED`. `UpdateTaskFailed` only applies to `RUNNING` tasks, since it handles failures of tasks that a worker was executing:
+
+```sql
+-- name: UpdateQueuedTaskFailed :one
+UPDATE
+    tasks
+SET
+    status = 'FAILED',
+    output = @output::jsonb
+WHERE
+    id = @id
+    AND status = 'QUEUED'
+RETURNING *;
+```
+
 Next, let's update the worker so that we periodically poll for tasks which hit their scheduling timeout:
 
 ```go
@@ -328,10 +358,9 @@ func (w *Worker) runSchedulingTimeout(ctx context.Context) error {
 			}
 
 			for _, task := range tasks {
-				_, err := w.queries.UpdateTaskFailed(ctx, tx, sql.UpdateTaskFailedParams{
-					Isretryable: false,
-					ID:          task,
-					Output:      errJson,
+				_, err := w.queries.UpdateQueuedTaskFailed(ctx, tx, sql.UpdateQueuedTaskFailedParams{
+					ID:     task,
+					Output: errJson,
 				})
 
 				if err != nil {
@@ -436,3 +465,5 @@ go run .
 ```
 
 You'll see the output of tests for each of these scenarios (it can take a few minutes to run).
+
+</details>

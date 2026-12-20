@@ -10,6 +10,15 @@ Apply the schema for this lesson:
 psql $DATABASE_URL -f sql/schema.sql
 ```
 
+## Challenge
+
+Your job is to make `processOrder` a real **durable task**: a function which can call other tasks as steps, wait for their results, and, if the worker dies halfway through, resume without repeating the steps that already finished.
+
+The durable event log from the previous lessons is given. Complete the `STEP`s in [`durable_context.go`](./durable_context.go) and [`worker.go`](./worker.go), in order, and check your progress with `go test -v .`. The last two tests run a whole worker, including one that crashes mid-task. Finish by running `go run .` and `go run . -panic`. The section below explains how it all works, so open it if you get stuck. A full reference solution is in [`solutions/`](./solutions/).
+
+<details>
+<summary>Spoilers</summary>
+
 ## Invoking other tasks
 
 So far, we've simply created tasks by calling the `CreateTask` query, which inserts a task into the database. But in this case, we want to not only invoke the task, but we also want to wait for the result of the task and create the corresponding entry in the durable event log. To accomplish this, we're going to create a custom context for each task, which provides a new method to the user, `RunTask`:
@@ -208,3 +217,5 @@ We should see:
 These files: [durable_context.go](./durable_context.go), [durable_event_log.go](./durable_event_log.go), [worker.go](./worker.go), and the [sql files](./sql) implement a minimal, working example of a durable execution engine.
 
 More lessons will be announced on [Twitter](https://x.com/abelanger5)!
+
+</details>

@@ -1,11 +1,9 @@
 package main
 
+// CHALLENGE: durable tasks. Complete each STEP below, in order. Add imports as you need them.
+
 import (
 	"context"
-	"encoding/json"
-	"errors"
-	"fmt"
-	"log/slog"
 	"sync/atomic"
 	"time"
 
@@ -38,121 +36,26 @@ type DurableContextImpl struct {
 	queue      string
 }
 
+// STEP 3: create the DurableContext for a running durable task.
 func NewDurableContext(ctx context.Context, pool *pgxpool.Pool, queries *sql.Queries, eventLogRepo *DurableEventLogImpl, task *sql.Task) *DurableContextImpl {
-	return &DurableContextImpl{
-		Context:      ctx,
-		pool:         pool,
-		queries:      queries,
-		eventLogRepo: eventLogRepo,
-		taskId:       task.ID,
-		workerId:     *task.WorkerID,
-		retryCount:   task.RetryCount,
-		queue:        task.Queue,
-	}
+	panic("TODO: implement NewDurableContext")
 }
 
 func (c *DurableContextImpl) RetryCount() int64 {
 	return c.retryCount
 }
 
+// STEP 4: record a TASK_STARTED event and create the child task, or reuse the child task if the event already exists. Returns the child task's id.
+func (c *DurableContextImpl) startChildTask(ctx context.Context, taskName string, in []byte) (int64, error) {
+	panic("TODO: implement startChildTask")
+}
+
+// STEP 5: wait until the child task has finished, then return its output, or an error if it failed.
+func (c *DurableContextImpl) waitForChildTask(ctx context.Context, taskId int64) ([]byte, error) {
+	panic("TODO: implement waitForChildTask")
+}
+
+// STEP 6: run another task as a durable step and return its output.
 func (c *DurableContextImpl) RunTask(ctx context.Context, taskName string, in []byte) (out []byte, err error) {
-	// start a tx
-	tx, err := c.pool.Begin(ctx)
-
-	if err != nil {
-		return nil, err
-	}
-
-	defer tx.Rollback(ctx)
-
-	// create durable event log entry
-	event, alreadyExists, err := c.eventLogRepo.CreateDurableEvent(ctx, tx, CreateDurableEventOptions{
-		TaskID:     c.taskId,
-		EventID:    c.eventId.Add(1),
-		WorkerID:   c.workerId,
-		RetryCount: c.retryCount,
-		Kind:       sql.DurableEventKindTASKSTARTED,
-		TaskName:   taskName,
-		Data:       in,
-	})
-
-	if err != nil {
-		c.eventId.Add(-1)
-		return nil, err
-	}
-
-	var taskId int64
-
-	if alreadyExists {
-		if !event.ChildTaskID.Valid {
-			c.eventId.Add(-1)
-			return nil, errors.New("durable event exists but has no associated child task id")
-		}
-
-		taskId = event.ChildTaskID.Int64
-	} else {
-		slog.Info("created durable event log entry for task", "task_id", c.taskId, "event_id", event.EventID)
-
-		// create the child task
-		task, err := c.queries.CreateTask(ctx, tx, sql.CreateTaskParams{
-			Queue:       c.queue,
-			TaskName:    taskName,
-			DisplayName: taskName,
-			Input:       in,
-			IsDurable:   false,
-		})
-
-		if err != nil {
-			c.eventId.Add(-1)
-			return nil, err
-		}
-
-		if err := c.queries.SetDurableEventChildTaskID(ctx, tx, sql.SetDurableEventChildTaskIDParams{
-			Taskid:      c.taskId,
-			Eventid:     event.EventID,
-			Childtaskid: task.ID,
-		}); err != nil {
-			c.eventId.Add(-1)
-			return nil, err
-		}
-
-		taskId = task.ID
-	}
-
-	// commit the tx
-	err = tx.Commit(ctx)
-
-	if err != nil {
-		c.eventId.Add(-1)
-		return nil, err
-	}
-
-	// wait for the child task to complete or fail
-	var task *sql.Task
-
-	for {
-		task, err = c.queries.GetTask(ctx, c.pool, taskId)
-
-		if err != nil {
-			return nil, err
-		}
-
-		if task.Status == sql.TaskStatusCOMPLETED || task.Status == sql.TaskStatusFAILED {
-			break
-		}
-
-		time.Sleep(CHILD_TASK_POLL_INTERVAL)
-	}
-
-	if task.Status == sql.TaskStatusFAILED {
-		var taskErr TaskError
-
-		if err := json.Unmarshal(task.Output, &taskErr); err != nil {
-			return nil, fmt.Errorf("child task %d failed (unparseable error output): %w", taskId, err)
-		}
-
-		return nil, fmt.Errorf("child task %d failed: %s", taskId, taskErr.Err)
-	}
-
-	return task.Output, nil
+	panic("TODO: implement RunTask")
 }

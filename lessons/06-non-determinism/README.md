@@ -8,6 +8,15 @@ Apply the schema for this lesson:
 psql $DATABASE_URL -f sql/schema.sql
 ```
 
+## Challenge
+
+Your durable event log can already de-duplicate writes, but it can't tell when a retry has gone off the rails. Teach it to. Each event should be stored with a key that identifies what happened, and when a task is replayed, an event that doesn't match what's already in the log must be rejected with `NonDeterminismErr`, leaving the log untouched. Replaying exactly the same events must keep working as before.
+
+[`durable_event_log.go`](./durable_event_log.go) is a skeleton with two `STEP`s to complete, in order: `createKey` and `checkDeterminism`. Check your progress with `go test -v .`, and finish by running `go run .`. The section below explains how it all works, so open it if you get stuck. A full reference solution is in [`solutions/durable_event_log.go`](./solutions/durable_event_log.go).
+
+<details>
+<summary>Spoilers</summary>
+
 ## Implementation
 
 Our current implementation is able to de-duplicate writes to the durable event log, but it doesn't guard against non-determinism errors and return them to the user. There are several ways to implement non-determinism checks. Primarily, we'd like to know whether a subsequent attempt of a task matches the ordering from a previous attempt. For example, if we call a different method in a subsequent attempt, we'd throw a non-determinism error. Additionally, if we call the same method, but with different input arguments, that's a violation of determinism.
@@ -54,7 +63,7 @@ func createKey(kind sql.DurableEventKind, taskName string, data []byte) string {
 }
 ```
 
-Let's add this check:
+Let's add this check (in the code, the comparison itself lives in a small `checkDeterminism` helper):
 
 ```go
 key := createKey(options.Kind, options.TaskName, options.Data)
@@ -100,3 +109,5 @@ You should see an output resembling the following:
 2026/05/26 20:20:34 WARN non-determinism detected as expected task_id=3 event_id=1
 2026/05/26 20:20:34 INFO second execution completed, existing durable events were used
 ```
+
+</details>

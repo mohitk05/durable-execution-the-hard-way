@@ -10,6 +10,15 @@ Apply the schema for this lesson:
 psql $DATABASE_URL -f sql/schema.sql
 ```
 
+## Challenge
+
+Your job is to build the **durable event log**: the record of every action a durable task has taken, so that a retried task can tell what it has already done. By the end, `CreateDurableEvent` should append an event to a task's log, but only when the caller is still the live instance of that task (the right retry count, on the right worker, with nobody else writing at the same time). Asking for an event that already exists must return the existing event instead of creating a duplicate.
+
+`durable_event_log.go` is a skeleton with three `STEP`s to complete, in order. Check your progress with `go test -v .`, and finish by running `go run .`. The section below explains how it all works, so open it if you get stuck. A full reference solution is in [`solutions/durable_event_log.go`](./solutions/durable_event_log.go).
+
+<details>
+<summary>Spoilers</summary>
+
 ## What are durable tasks?
 
 Durable tasks are tasks which automatically checkpoint their state as they make progress. This checkpointing mechanism is implemented by preserving a full history of every action that they've taken during their lifecycle. When a worker abruptly crashes, rather than replaying the task from the beginning, we can simply pick up where we left off.
@@ -242,3 +251,5 @@ You should see an output resembling the following:
 2026/05/08 15:57:34 INFO durable event already exists for task, returning existing event task_id=10 event_id=1
 2026/05/08 15:57:34 INFO second execution completed, existing durable events were used
 ```
+
+</details>

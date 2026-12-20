@@ -1,5 +1,8 @@
 package main
 
+// CHALLENGE: add worker slots to the task queue worker.
+// Complete each STEP below, in order. Everything else is carried over from lesson 02.
+
 import (
 	"context"
 	"encoding/json"
@@ -32,14 +35,9 @@ type Worker struct {
 	functions sync.Map
 }
 
+// STEP 1: create a worker which runs at most `concurrency` tasks at once.
 func NewWorker(pool *pgxpool.Pool, queries *sql.Queries, concurrency int32) *Worker {
-	return &Worker{
-		pool:        pool,
-		queries:     queries,
-		sem:         make(chan struct{}, concurrency),
-		concurrency: concurrency,
-		functions:   sync.Map{},
-	}
+	panic("TODO: implement NewWorker")
 }
 
 // RegisterFunction maps a given function by name to a function definition
@@ -59,7 +57,8 @@ func (w *Worker) Start(ctx context.Context, queue string) error {
 		case <-ctx.Done():
 			return ctx.Err()
 		case <-t.C:
-			tasks, err := w.poll(ctx, queue, w.concurrency-int32(len(w.sem)))
+			// STEP 2: don't poll for more tasks than there are free slots on this worker.
+			tasks, err := w.poll(ctx, queue, 100)
 
 			if err != nil {
 				if !errors.Is(err, context.Canceled) {
@@ -75,12 +74,10 @@ func (w *Worker) Start(ctx context.Context, queue string) error {
 	}
 }
 
+// STEP 4: block until every running task has finished, and stop the worker from
+// taking on any more work.
 func (w *Worker) Drain() error {
-	for range cap(w.sem) {
-		w.sem <- struct{}{}
-	}
-
-	return nil
+	panic("TODO: implement Drain")
 }
 
 func (w *Worker) getFunction(name string) (TaskFunction, bool) {
@@ -106,7 +103,7 @@ func (w *Worker) dispatch(ctx context.Context, task *sql.Task) {
 		return
 	}
 
-	w.sem <- struct{}{}
+	// STEP 3: a running task must hold a slot until it finishes.
 
 	go func() {
 		defer func() {
@@ -125,7 +122,6 @@ func (w *Worker) dispatch(ctx context.Context, task *sql.Task) {
 				}
 			}
 
-			<-w.sem
 		}()
 
 		out, err := fn(ctx, task.Input)

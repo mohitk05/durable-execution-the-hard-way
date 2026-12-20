@@ -12,6 +12,15 @@ psql $DATABASE_URL -f sql/schema.sql
 
 The motivation for durable execution is to orchestrate complex workflows which involve many steps, which we'll call _tasks_. As a result, a foundational layer for a durable execution engine is a robust _task queue_. We will be implementing this task queue in Postgres for durability and full transactional safety, though you could in theory use a separate queuing system to dispatch and run tasks through a queue.
 
+## Challenge
+
+Your job is to build the **worker** in [`worker.go`](./worker.go): the process that pulls tasks off a Postgres-backed queue, runs them, and records what happened. By the end, a task inserted into the `tasks` table should be picked up and executed by a worker, and its outcome stored in the database, even if the task fails or panics, and without one slow task holding up the rest.
+
+`worker.go` is a skeleton with five `STEP`s to complete, in order. Check your progress with `go test -v .`, and finish by running `go run .`. The section below explains how it all works, so open it if you get stuck. A full reference solution is in [`solutions/worker.go`](./solutions/worker.go).
+
+<details>
+<summary>Spoilers</summary>
+
 ## Concepts
 
 There are three primary concepts when designing a task queue:
@@ -141,6 +150,7 @@ Why not `DELETE` completed tasks from the database when they're finished? This w
 
 ## Putting it all together
 
+
 To put it together in a sample application, we're going to create a new `Worker` type, which is responsible for dequeueing and executing registered tasks. The worker calls our `PollTasks` query from above, and for each task, dispatches a function. When the function completes or errors, we'll update the task status in the database.
 
 For simplicity, we will have each worker listen on a single queue at a time, and we will route tasks to specific functions by maintaining a map of each function by name to its function definition. As a result, our [`worker.go`](./worker.go) file implements the following signature:
@@ -173,3 +183,5 @@ You should see:
 ```
 
 We've successfully created a Postgres-backed task queue! We'll reuse this `Worker` in subsequent lessons as we build out our workflow engine.
+
+</details>

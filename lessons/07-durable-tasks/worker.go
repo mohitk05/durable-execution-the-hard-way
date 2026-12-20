@@ -1,5 +1,7 @@
 package main
 
+// CHALLENGE: durable tasks. Complete each STEP below, in order. Add imports as you need them.
+
 import (
 	"context"
 	"encoding/json"
@@ -93,8 +95,9 @@ func (w *Worker) RegisterFunction(name string, fn TaskFunction) {
 	w.functions.Store(name, fn)
 }
 
+// STEP 1: register a durable function by name.
 func (w *Worker) RegisterDurableFunction(name string, fn DurableTaskFunction) {
-	w.durableFunctions.Store(name, fn)
+	panic("TODO: implement RegisterDurableFunction")
 }
 
 // Start begins a new polling ticker which periodically calls PollTasks to query for new
@@ -205,47 +208,15 @@ func (w *Worker) reassignStaleWorkers(ctx context.Context) error {
 	}
 
 	for _, task := range tasks {
-		if task.IsDurable {
-			// eviction: preserve event log, no retry_count bump
-			_, err := w.queries.ReassignTask(ctx, tx, task.ID)
-
-			if err != nil {
-				if !errors.Is(err, context.Canceled) {
-					slog.Error("failed to evict durable task from inactive worker", "task_id", task.ID, "error", err)
-				}
-				continue
-			}
-
-			slog.Info("evicted durable task from inactive worker", "task_id", task.ID)
-		} else {
-			// retry: same code path as a regular task failure
-			errJson, err := json.Marshal(TaskError{
-				Err: "worker became inactive before task completed",
-			})
-
-			if err != nil {
-				slog.Error("failed to marshal task error for stale-worker reassignment", "task_id", task.ID, "error", err)
-				continue
-			}
-
-			_, err = w.queries.UpdateTaskFailed(ctx, tx, sql.UpdateTaskFailedParams{
-				ID:          task.ID,
-				Isretryable: true,
-				Output:      errJson,
-			})
-
-			if err != nil {
-				if !errors.Is(err, context.Canceled) {
-					slog.Error("failed to retry regular task from inactive worker", "task_id", task.ID, "error", err)
-				}
-				continue
-			}
-
-			slog.Info("reassigned regular task from inactive worker as retry", "task_id", task.ID)
-		}
+		w.reassignStaleTask(ctx, tx, task)
 	}
 
 	return tx.Commit(ctx)
+}
+
+// STEP 8: handle a task running on an inactive worker: durable tasks must not lose their progress, regular tasks are retried.
+func (w *Worker) reassignStaleTask(ctx context.Context, tx sql.DBTX, task *sql.PollTasksOnInactiveWorkersRow) {
+	panic("TODO: implement reassignStaleTask")
 }
 
 func (w *Worker) runSchedulingTimeout(ctx context.Context) error {
@@ -307,24 +278,9 @@ func (w *Worker) processSchedulingTimeouts(ctx context.Context) error {
 	return tx.Commit(ctx)
 }
 
+// STEP 2: look up the function for a task: durable tasks use durable functions, regular tasks use regular ones.
 func (w *Worker) getFunction(name string, isDurable bool) (TaskFunction, DurableTaskFunction, bool) {
-	if isDurable {
-		fn, ok := w.durableFunctions.Load(name)
-
-		if ok {
-			return nil, fn.(DurableTaskFunction), true
-		}
-
-		return nil, nil, false
-	}
-
-	fn, ok := w.functions.Load(name)
-
-	if ok {
-		return fn.(TaskFunction), nil, true
-	}
-
-	return nil, nil, false
+	panic("TODO: implement getFunction")
 }
 
 func (w *Worker) dispatch(ctx context.Context, task *sql.Task) {
@@ -406,17 +362,7 @@ func (w *Worker) dispatch(ctx context.Context, task *sql.Task) {
 			}
 		}()
 
-		var out []byte
-		var err error
-
-		if fn != nil {
-			out, err = fn(fnCtx, task.Input)
-		}
-
-		if durableFn != nil {
-			durableCtx := NewDurableContext(fnCtx, w.pool, w.queries, w.durableEventLog, task)
-			out, err = durableFn(durableCtx, task.Input)
-		}
+		out, err := w.invoke(fnCtx, task, fn, durableFn)
 
 		// if the task was already failed by the timeout goroutine, don't double-handle it
 		wasTimedOutMu.Lock()
@@ -447,6 +393,11 @@ func (w *Worker) dispatch(ctx context.Context, task *sql.Task) {
 			slog.Error("failed to mark task as completed", "task_id", task.ID, "error", err)
 		}
 	}()
+}
+
+// STEP 7: call the task's function, giving durable functions a DurableContext.
+func (w *Worker) invoke(ctx context.Context, task *sql.Task, fn TaskFunction, durableFn DurableTaskFunction) ([]byte, error) {
+	panic("TODO: implement invoke")
 }
 
 func (w *Worker) markAsFailed(ctx context.Context, taskId int64, err error, isRetryable bool) (*sql.Task, error) {
